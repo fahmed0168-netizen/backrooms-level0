@@ -1,5 +1,5 @@
 THE BACKROOMS: LEVEL 0
-Build 0.5.0 - procedural Level 0; every generated map is checked to be walkable
+Build 0.5.1 - procedural Level 0; every generated map is checked to be walkable
 
 HOW TO RUN
   1. Unzip this folder anywhere.
@@ -109,3 +109,11 @@ CHANGES IN 0.5.0 (phase 4, materials)
     and embossed stripes, grime creeping up from the carpet, water marks, carpet
     pile with clumping and stains, ceiling panel grooves, edge grime, discolour-
     ation and water rings.
+
+CHANGES IN 0.5.1 (phase 5, first pass: fill light)
+  - Ambient fill raised (LOW 0.135 -> 0.175, MEDIUM 0.115 -> 0.135, HIGH 0.10 ->
+    0.105) so an unlit corridor or a doorway beyond the lights reads as dim
+    instead of black. The presets now differ in fill as well as resolution.
+  - Everything else in the lighting path was already there and is unchanged:
+    per-pixel point lights with squared falloff, wrapped diffuse, cheap contact
+    AO on vertical surfaces, distance fog, ACES tone mapping, dither and vignette.

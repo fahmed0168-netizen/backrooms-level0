@@ -17,7 +17,7 @@ struct Settings {
     bool showDebug = false;
 
     int textureSize() const { return preset == 0 ? 512 : 1024; }
-    float ambient() const { return preset == 0 ? 0.135f : (preset == 1 ? 0.115f : 0.10f); }
+    float ambient() const { return preset == 0 ? 0.175f : (preset == 1 ? 0.135f : 0.105f); }
     float fogDensity() const { return preset == 0 ? 0.050f : (preset == 1 ? 0.045f : 0.040f); }
     float mouseRadiansPerPixel() const { return sensitivity * 0.001f; }
     const char* presetName() const { return preset == 0 ? "LOW" : (preset == 1 ? "MEDIUM" : "HIGH"); }
