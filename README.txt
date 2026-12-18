@@ -1,5 +1,5 @@
 THE BACKROOMS: LEVEL 0
-Build 0.3.0 - Phase 1-2 plus phase 3 generator (opt-in) and movement/camera smoothing
+Build 0.4.0 - procedural Level 0 is the default; --level fixed keeps the test layout
 
 HOW TO RUN
   1. Unzip this folder anywhere.
@@ -62,3 +62,19 @@ CHANGES IN 0.3.0
   - Fixed the door leaf flickering (leaf inset inside its frame, no coplanar faces).
   - Procedural generation (phase 3) is in the build but opt-in for now:
     BACKROOMS.exe --level proc   (default is the fixed test layout)
+
+CHANGES IN 0.3.1
+  - Procedural generator rebuilt on a corridor grid: corridors on a 14 m grid,
+    cells filled with rooms that open onto a corridor along their own wall,
+    a fraction of segments removed for dead ends and junctions, connectivity
+    validated, rooms that would be unreachable are not generated.
+  - Still opt-in: BACKROOMS.exe --level proc
+
+CHANGES IN 0.4.0
+  - The procedural Level 0 is now the default. BACKROOMS.exe --level fixed runs the
+    hand-built test layout for comparison.
+  - Fixed: corridor ends that led nowhere are now capped with a wall (that was the
+    black hole at the end of a corridor).
+  - Fixed: ceiling fixtures now draw their glowing diffuser panel in the procedural
+    layout (the shared meshes were only being built for the fixed layout).
+  - Doors, notes and fixtures now all appear in generated levels.

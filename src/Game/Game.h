@@ -26,6 +26,7 @@ public:
     void runBenchmark(int frames);
     void runShotCapture(const std::string& dir);
     int runSelfTest();
+    void runPlanRender(const std::string& path);   // top-down map of the generated layout
 
 private:
     enum class State { Title, Playing, Paused, Settings };

@@ -26,7 +26,8 @@ struct Args {
     bool menu = true;
     bool fullscreen = false;
     bool selfTest = false;
-    std::string levelMode = "fixed";
+    std::string levelMode = "proc";
+    std::string planPath;
 };
 
 Args parseArgs(int argc, char** argv) {
@@ -44,7 +45,8 @@ Args parseArgs(int argc, char** argv) {
         else if (arg == "--play") a.menu = false;
         else if (arg == "--fullscreen") a.fullscreen = true;
         else if (arg == "--selftest") a.selfTest = true;
-        else if (arg == "--level") a.levelMode = next("fixed");
+        else if (arg == "--level") a.levelMode = next("proc");
+        else if (arg == "--plan") a.planPath = next("plan.png");
     }
     return a;
 }
@@ -143,6 +145,14 @@ int runGame(int argc, char** argv) {
         delete platform;
         logShutdown();
         return failures == 0 ? 0 : 2;
+    }
+    if (!args.planPath.empty()) {
+        game.runPlanRender(args.planPath);
+        game.shutdown();
+        platform->shutdown();
+        delete platform;
+        logShutdown();
+        return 0;
     }
     if (args.benchFrames > 0) {
         game.runBenchmark(args.benchFrames);

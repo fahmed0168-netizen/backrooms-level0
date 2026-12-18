@@ -583,6 +583,68 @@ void Game::runBenchmark(int frames) {
     }
 }
 
+// Top-down plan of the generated layout, for reviewing room scale, corridor
+// lengths and connectivity without walking it.
+void Game::runPlanRender(const std::string& path) {
+    if (!level_.isProcedural()) {
+        LOG_WARN("plan render needs --level proc");
+        return;
+    }
+    const Layout& L = level_.layout();
+    const int W = 1024, H = 1024;
+    std::vector<unsigned char> img((size_t)W * H * 4, 255);
+    auto put = [&](int x, int y, unsigned char r, unsigned char g, unsigned char b) {
+        if (x < 0 || y < 0 || x >= W || y >= H) return;
+        size_t i = ((size_t)y * W + x) * 4;
+        img[i] = r; img[i + 1] = g; img[i + 2] = b; img[i + 3] = 255;
+    };
+    for (size_t i = 0; i < img.size(); i += 4) { img[i] = 14; img[i + 1] = 14; img[i + 2] = 12; img[i + 3] = 255; }
+
+    float minX = L.boundsMin.x - 4.0f, maxX = L.boundsMax.x + 4.0f;
+    float minZ = L.boundsMin.y - 4.0f, maxZ = L.boundsMax.y + 4.0f;
+    float span = std::max(maxX - minX, maxZ - minZ);
+    auto sx = [&](float x) { return (int)((x - minX) / span * (float)(W - 1)); };
+    auto sz = [&](float z) { return (int)((z - minZ) / span * (float)(H - 1)); };
+    auto fillRect = [&](float x0, float z0, float x1, float z1, unsigned char r, unsigned char g, unsigned char b) {
+        int px0 = sx(x0), px1 = sx(x1), pz0 = sz(z0), pz1 = sz(z1);
+        for (int y = pz0; y <= pz1; y++)
+            for (int x = px0; x <= px1; x++) put(x, y, r, g, b);
+    };
+    for (const CorridorRect& c : L.corridors) fillRect(c.x0, c.z0, c.x1, c.z1, 96, 88, 52);
+    for (const RoomRect& r : L.rooms) fillRect(r.x0, r.z0, r.x1, r.z1, 150, 132, 70);
+    for (const WallRun& w : L.walls) {
+        if (w.alongX) {
+            int pz = sz(w.fixed);
+            for (int x = sx(w.a); x <= sx(w.b); x++) { put(x, pz, 232, 226, 190); put(x, pz + 1, 232, 226, 190); }
+        } else {
+            int px = sx(w.fixed);
+            for (int z = sz(w.a); z <= sz(w.b); z++) { put(px, z, 232, 226, 190); put(px + 1, z, 232, 226, 190); }
+        }
+    }
+    for (const glm::vec3& f : L.fixtures) {
+        int px = sx(f.x), pz = sz(f.z);
+        for (int dy = -2; dy <= 2; dy++)
+            for (int dx = -2; dx <= 2; dx++) put(px + dx, pz + dy, 255, 240, 170);
+    }
+    for (size_t i = 0; i < L.nav.size(); i++) {
+        for (int link : L.nav[i].links) {
+            glm::vec3 a = L.nav[i].pos, b = L.nav[(size_t)link].pos;
+            for (float t = 0.0f; t <= 1.0f; t += 0.01f)
+                put(sx(a.x + (b.x - a.x) * t), sz(a.z + (b.z - a.z) * t), 60, 120, 160);
+        }
+        int px = sx(L.nav[i].pos.x), pz = sz(L.nav[i].pos.z);
+        for (int d = -1; d <= 1; d++) { put(px + d, pz, 90, 200, 255); put(px, pz + d, 90, 200, 255); }
+    }
+    for (int dy = -6; dy <= 6; dy++)
+        for (int dx = -6; dx <= 6; dx++) {
+            if (dx * dx + dy * dy > 36) continue;
+            put(sx(L.spawn.x) + dx, sz(L.spawn.z) + dy, 80, 230, 110);
+            put(sx(L.exitPos.x) + dx, sz(L.exitPos.z) + dy, 235, 90, 80);
+        }
+    stbi_write_png(path.c_str(), W, H, 4, img.data(), W * 4);
+    LOG_INFO("plan written to %s (%s)", path.c_str(), layoutSummary(L).c_str());
+}
+
 void Game::saveScreenshot(const std::string& path) {
     std::vector<uint8_t> pixels;
     int w = 0, h = 0;
@@ -659,7 +721,7 @@ void Game::runShotCapture(const std::string& dir) {
     state_ = State::Playing;
     startNewGame();
     bannerTimer_ = 0.0f;
-    player_.spawn(glm::vec3(-4.0f, 0.0f, 0.0f), 0.0f);
+    player_.spawn(level_.spawnPosition(), level_.spawnYaw());
     captureUI("10-hud", State::Playing);
     captureUI("11-pause", State::Paused);
     settingsReturn_ = State::Title;

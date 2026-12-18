@@ -77,6 +77,7 @@ private:
         GeometryBuilder wallA, wallB, floor, ceiling, trim;
         Mesh meshWallA, meshWallB, meshFloor, meshCeiling, meshTrim;
     };
+    void buildSharedMeshes();   // door leaf, diffuser panel, note, hatch
     void buildTileGeometry(TileChunk& tile);
     void streamTiles(const glm::vec3& playerPos, bool buildAll);
     void addProceduralCollision();

@@ -94,6 +94,52 @@ void Level::addFixture(GeometryBuilder& housing, float x, float z, int state, fl
     fixtures_.push_back(f);
 }
 
+void Level::buildSharedMeshes() {
+    // Door panel: extends +X from the hinge, hinged at the origin.
+    {
+        GeometryBuilder g;
+        g.addBox({0.0f, 0.015f, -0.025f}, {1.0f, 2.15f, 0.025f}, 1.0f, false, 0x3F);
+        for (int side = 0; side < 2; side++) {
+            float z0 = (side == 0) ? 0.025f : -0.033f;
+            float z1 = (side == 0) ? 0.033f : -0.025f;
+            g.addBox({0.13f, 1.28f, z0}, {0.87f, 1.98f, z1}, 1.0f, false, 0x3F);
+            g.addBox({0.13f, 0.16f, z0}, {0.87f, 1.12f, z1}, 1.0f, false, 0x3F);
+        }
+        g.addBox({0.02f, 0.015f, 0.025f}, {0.98f, 0.14f, 0.031f}, 1.0f, false, 0x3F);
+        g.addBox({0.02f, 0.015f, -0.031f}, {0.98f, 0.14f, -0.025f}, 1.0f, false, 0x3F);
+        doorMesh_ = g.build();
+
+        GeometryBuilder h;
+        for (int side = 0; side < 2; side++) {
+            float z0 = (side == 0) ? 0.025f : -0.115f;
+            float z1 = (side == 0) ? 0.115f : -0.025f;
+            h.addBox({0.855f, 1.02f, z0}, {0.905f, 1.06f, z1}, 1.0f, false, 0x3F);
+            h.addBox({0.855f, 0.72f, z0 + (side == 0 ? 0.0f : 0.06f)},
+                     {0.905f, 1.06f, z1 - (side == 0 ? 0.06f : 0.0f)}, 1.0f, false, 0x3F);
+        }
+        doorHandleMesh_ = h.build();
+    }
+    // Diffuser: unit quad in XZ facing down.
+    {
+        GeometryBuilder g;
+        g.addBox({-0.5f, -0.005f, -0.5f}, {0.5f, 0.005f, 0.5f}, 1.0f, false, 0x3F);
+        diffuserMesh_ = g.build();
+    }
+    // Paper note: 0.21 x 0.297 on the wall.
+    {
+        GeometryBuilder g;
+        g.addBox({-0.105f, -0.148f, -0.003f}, {0.105f, 0.148f, 0.003f}, 0.3f, false, 0x3F);
+        noteMesh_ = g.build();
+    }
+    // Hatch panel.
+    {
+        GeometryBuilder g;
+        g.addBox({-0.45f, -0.35f, -0.02f}, {0.45f, 0.35f, 0.02f}, 0.6f, false, 0x3F);
+        hatchMesh_ = g.build();
+    }
+
+}
+
 bool Level::build(const MaterialLibrary& materials, int seed) {
     (void)materials;
     seed_ = seed;
@@ -220,49 +266,13 @@ bool Level::build(const MaterialLibrary& materials, int seed) {
     trimMesh_ = trim_.build();
     metalMesh_ = metal_.build();
     housingMesh_ = housings_.build();
+    {
+        int counts[4] = {0, 0, 0, 0};
+        for (const Fixture& f : fixtures_) counts[std::max(0, std::min(3, f.state))]++;
+        LOG_INFO("fixtures: %d steady, %d flicker, %d dim, %d dead", counts[0], counts[1], counts[2], counts[3]);
+    }
 
-    // Door panel: extends +X from the hinge, hinged at the origin.
-    {
-        GeometryBuilder g;
-        g.addBox({0.0f, 0.015f, -0.025f}, {1.0f, 2.15f, 0.025f}, 1.0f, false, 0x3F);
-        for (int side = 0; side < 2; side++) {
-            float z0 = (side == 0) ? 0.025f : -0.033f;
-            float z1 = (side == 0) ? 0.033f : -0.025f;
-            g.addBox({0.13f, 1.28f, z0}, {0.87f, 1.98f, z1}, 1.0f, false, 0x3F);
-            g.addBox({0.13f, 0.16f, z0}, {0.87f, 1.12f, z1}, 1.0f, false, 0x3F);
-        }
-        g.addBox({0.02f, 0.015f, 0.025f}, {0.98f, 0.14f, 0.031f}, 1.0f, false, 0x3F);
-        g.addBox({0.02f, 0.015f, -0.031f}, {0.98f, 0.14f, -0.025f}, 1.0f, false, 0x3F);
-        doorMesh_ = g.build();
-
-        GeometryBuilder h;
-        for (int side = 0; side < 2; side++) {
-            float z0 = (side == 0) ? 0.025f : -0.115f;
-            float z1 = (side == 0) ? 0.115f : -0.025f;
-            h.addBox({0.855f, 1.02f, z0}, {0.905f, 1.06f, z1}, 1.0f, false, 0x3F);
-            h.addBox({0.855f, 0.72f, z0 + (side == 0 ? 0.0f : 0.06f)},
-                     {0.905f, 1.06f, z1 - (side == 0 ? 0.06f : 0.0f)}, 1.0f, false, 0x3F);
-        }
-        doorHandleMesh_ = h.build();
-    }
-    // Diffuser: unit quad in XZ facing down.
-    {
-        GeometryBuilder g;
-        g.addBox({-0.5f, -0.005f, -0.5f}, {0.5f, 0.005f, 0.5f}, 1.0f, false, 0x3F);
-        diffuserMesh_ = g.build();
-    }
-    // Paper note: 0.21 x 0.297 on the wall.
-    {
-        GeometryBuilder g;
-        g.addBox({-0.105f, -0.148f, -0.003f}, {0.105f, 0.148f, 0.003f}, 0.3f, false, 0x3F);
-        noteMesh_ = g.build();
-    }
-    // Hatch panel.
-    {
-        GeometryBuilder g;
-        g.addBox({-0.45f, -0.35f, -0.02f}, {0.45f, 0.35f, 0.02f}, 0.6f, false, 0x3F);
-        hatchMesh_ = g.build();
-    }
+    buildSharedMeshes();
 
     // ------------------------------------------------------------ collision
     collision_.clear();
@@ -616,6 +626,11 @@ bool Level::buildProcedural(const MaterialLibrary& materials, int seed) {
         idx++;
     }
     housingMesh_ = housings_.build();
+    {
+        int counts[4] = {0, 0, 0, 0};
+        for (const Fixture& f : fixtures_) counts[std::max(0, std::min(3, f.state))]++;
+        LOG_INFO("fixtures: %d steady, %d flicker, %d dim, %d dead", counts[0], counts[1], counts[2], counts[3]);
+    }
 
     doors_.clear();
     idx = 0;
@@ -666,6 +681,7 @@ bool Level::buildProcedural(const MaterialLibrary& materials, int seed) {
     spawnPos_ = layout_.spawn;
     spawnYaw_ = layout_.spawnYaw;
 
+    buildSharedMeshes();
     streamTiles(spawnPos_, false);
     LOG_INFO("procedural level: %s", layoutSummary(layout_).c_str());
     LOG_INFO("streaming: %zu tiles of %.0f m, build within %.0f m, unload beyond %.0f m", tiles_.size(),

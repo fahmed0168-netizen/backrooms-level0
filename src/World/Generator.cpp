@@ -99,6 +99,30 @@ void addCorridorWalls(const CorridorRect& c, std::vector<WallRun>& walls) {
     }
 }
 
+// Cuts a full-height opening in the side walls of `host` only where the
+// perpendicular corridor `cross` actually passes through them.
+void cutJunction(std::vector<WallRun>& walls, const CorridorRect& host, const CorridorRect& cross) {
+    if (host.alongX == cross.alongX) return;
+    float a, b;
+    bool hostAlongX = host.alongX;
+    if (hostAlongX) {
+        a = std::max(cross.x0, host.x0);
+        b = std::min(cross.x1, host.x1);
+    } else {
+        a = std::max(cross.z0, host.z0);
+        b = std::min(cross.z1, host.z1);
+    }
+    if (b - a < 0.6f) return;
+    for (WallRun& w : walls) {
+        if (w.alongX != hostAlongX) continue;
+        float fixedA = hostAlongX ? host.z0 : host.x0;
+        float fixedB = hostAlongX ? host.z1 : host.x1;
+        if (std::fabs(w.fixed - fixedA) > 0.01f && std::fabs(w.fixed - fixedB) > 0.01f) continue;
+        if (w.a > a + 0.01f || w.b < b - 0.01f) continue;
+        w.openings.push_back({a + 0.05f, b - 0.05f, w.height});
+    }
+}
+
 bool corridorFree(const CorridorRect& c, const std::vector<RoomRect>& rooms, size_t ignoreA, size_t ignoreB,
                   const std::vector<CorridorRect>& existing) {
     for (size_t i = 0; i < rooms.size(); i++) {
@@ -155,149 +179,198 @@ bool generateLayout(int seed, Layout& out, std::string* reason) {
     out = Layout{};
     out.seed = seed;
 
-    // ------------------------------------------------------------ rooms
-    const int targetRooms = rng.rangeI(8, 11);
-    int attempts = 0;
-    while ((int)out.rooms.size() < targetRooms && attempts < 400) {
-        attempts++;
-        float w = rng.range(4.0f, 9.0f);
-        float h = rng.range(4.0f, 8.0f);
-        float x = rng.range(-44.0f, 44.0f - w);
-        float z = rng.range(-44.0f, 44.0f - h);
-        RoomRect r{x, z, x + w, z + h, kCeiling};
-        bool clash = false;
-        for (const RoomRect& other : out.rooms) {
-            if (rectsOverlap(r, other, 9.0f)) { clash = true; break; }
+    // ---------------------------------------------------------------- grid
+    // Corridors run on a coarse grid, the way an office building is laid out:
+    // cells between corridor lines are filled with rooms that open onto the
+    // corridor along their own wall. Segments are then removed to leave dead
+    // ends, loops and junctions that do not line up.
+    const float S = 14.0f;          // corridor spacing (centre to centre)
+    const int N = 4;                // cells per axis
+    const float halfW = kCorridorWidth * 0.5f;
+
+    struct Seg { int ix, iz; bool alongX; bool kept; };
+    std::vector<Seg> segs;
+    for (int iz = 0; iz <= N; iz++)
+        for (int ix = 0; ix < N; ix++) segs.push_back({ix, iz, true, true});
+    for (int ix = 0; ix <= N; ix++)
+        for (int iz = 0; iz < N; iz++) segs.push_back({ix, iz, false, true});
+
+    // Remove a fraction of the segments, but never break the network: after
+    // each removal the remaining corridors must still connect every cell.
+    auto segRect = [&](const Seg& sg) {
+        CorridorRect c;
+        if (sg.alongX) {
+            c.x0 = (float)sg.ix * S - halfW; c.x1 = (float)(sg.ix + 1) * S + halfW;
+            c.z0 = (float)sg.iz * S - halfW; c.z1 = (float)sg.iz * S + halfW;
+            c.alongX = true;
+        } else {
+            c.x0 = (float)sg.ix * S - halfW; c.x1 = (float)sg.ix * S + halfW;
+            c.z0 = (float)sg.iz * S - halfW; c.z1 = (float)(sg.iz + 1) * S + halfW;
+            c.alongX = false;
         }
-        if (clash) continue;
-        out.rooms.push_back(r);
+        return c;
+    };
+    auto corridorsConnected = [&](const std::vector<Seg>& list) {
+        std::vector<CorridorRect> rects;
+        for (const Seg& sg : list) if (sg.kept) rects.push_back(segRect(sg));
+        if (rects.empty()) return false;
+        std::vector<int> comp(rects.size(), -1);
+        int next = 0;
+        for (size_t i = 0; i < rects.size(); i++) {
+            if (comp[i] >= 0) continue;
+            std::vector<int> stack{(int)i};
+            comp[i] = next;
+            while (!stack.empty()) {
+                int a = stack.back(); stack.pop_back();
+                for (size_t b = 0; b < rects.size(); b++) {
+                    if (comp[b] >= 0) continue;
+                    if (corridorsOverlap(rects[a], rects[b])) { comp[b] = next; stack.push_back((int)b); }
+                }
+            }
+            next++;
+        }
+        return next == 1;
+    };
+
+    int removals = 0;
+    const int targetRemovals = 8 + (int)(rng.unit() * 5.0f);
+    for (int attempt = 0; attempt < 200 && removals < targetRemovals; attempt++) {
+        size_t idx = (size_t)(rng.unit() * (float)segs.size()) % segs.size();
+        if (!segs[idx].kept) continue;
+        segs[idx].kept = false;
+        if (!corridorsConnected(segs)) segs[idx].kept = true;   // would split the map
+        else removals++;
+    }
+    for (const Seg& sg : segs) if (sg.kept) out.corridors.push_back(segRect(sg));
+
+    // ---------------------------------------------------------------- rooms
+    // One room per cell, opening onto whichever of its four corridors survives.
+    for (int cz = 0; cz < N; cz++) {
+        for (int cx = 0; cx < N; cx++) {
+            if (rng.unit() < 0.08f) continue;   // an empty block: open area
+            // Which side does the room open onto?
+            std::vector<int> sides;   // 0 -Z, 1 +Z, 2 -X, 3 +X
+            if (cz > 0 || true) sides.push_back(0);
+            sides.push_back(1);
+            sides.push_back(2);
+            sides.push_back(3);
+            std::vector<int> openSides;
+            for (int sd : sides) {
+                bool has = false;
+                for (const Seg& sg : segs) {
+                    if (!sg.kept) continue;
+                    if (sg.alongX && sg.iz == ((sd == 0) ? cz : cz + 1) && sg.ix == cx) has = true;
+                    if (!sg.alongX && sg.ix == ((sd == 2) ? cx : cx + 1) && sg.iz == cz) has = true;
+                }
+                if (has) openSides.push_back(sd);
+            }
+            if (openSides.empty()) continue;
+            int side = openSides[(size_t)(rng.unit() * (float)openSides.size()) % openSides.size()];
+
+            // Cell interior between the corridor edges.
+            float x0 = (float)cx * S + halfW + 0.2f, x1 = (float)(cx + 1) * S - halfW - 0.2f;
+            float z0 = (float)cz * S + halfW + 0.2f, z1 = (float)(cz + 1) * S - halfW - 0.2f;
+            // Vary the size: shrink random sides, and open the chosen side fully
+            // so the room wall lands on the corridor wall line.
+            float insetX0 = (side == 2) ? -0.3f : rng.range(0.0f, 2.2f);
+            float insetX1 = (side == 3) ? -0.3f : rng.range(0.0f, 2.2f);
+            float insetZ0 = (side == 0) ? -0.3f : rng.range(0.0f, 2.2f);
+            float insetZ1 = (side == 1) ? -0.3f : rng.range(0.0f, 2.2f);
+            RoomRect r{x0 + insetX0, z0 + insetZ0, x1 - insetX1, z1 - insetZ1, kCeiling};
+            if (r.x1 - r.x0 < 3.0f || r.z1 - r.z0 < 3.0f) continue;
+            bool clash = false;
+            for (const RoomRect& other : out.rooms) if (rectsOverlap(r, other, 0.4f)) clash = true;
+            if (clash) continue;
+            out.rooms.push_back(r);
+        }
     }
     if (out.rooms.size() < 6) {
-        if (reason) *reason = "could not place enough rooms";
+        if (reason) *reason = "not enough rooms";
         return false;
     }
 
-    // ------------------------------------------------------- corridors
-    // Spanning tree over room centres (Prim), plus a few extra loops.
-    size_t n = out.rooms.size();
-    std::vector<bool> inTree(n, false);
-    inTree[0] = true;
-    struct Edge { int a, b; };
-    std::vector<Edge> edges;
-    for (size_t added = 1; added < n; added++) {
-        float best = 1e9f;
-        int ba = -1, bb = -1;
-        for (size_t i = 0; i < n; i++) {
-            if (!inTree[i]) continue;
-            for (size_t j = 0; j < n; j++) {
-                if (inTree[j]) continue;
-                float dx = rectCenterX(out.rooms[i]) - rectCenterX(out.rooms[j]);
-                float dz = rectCenterZ(out.rooms[i]) - rectCenterZ(out.rooms[j]);
-                float d = dx * dx + dz * dz;
-                if (d < best) { best = d; ba = (int)i; bb = (int)j; }
-            }
+    // Drop any room the corridor network does not actually reach, so every
+    // room that survives is reachable by construction.
+    for (int pass = 0; pass < 4; pass++) {
+        std::vector<RoomRect> kept;
+        for (const RoomRect& r : out.rooms) {
+            int contacts = 0;
+            for (const CorridorRect& c : out.corridors) if (corridorHitsRoom(c, r)) contacts++;
+            if (contacts > 0) kept.push_back(r);
         }
-        if (ba < 0) break;
-        inTree[bb] = true;
-        edges.push_back({ba, bb});
+        if (kept.size() == out.rooms.size()) break;
+        out.rooms = kept;
     }
-    // Loops: connect a couple of extra pairs so the map is not a pure tree.
-    int extra = rng.rangeI(1, 3);
-    for (int k = 0; k < extra; k++) {
-        int a = rng.rangeI(0, (int)n - 1);
-        int b = rng.rangeI(0, (int)n - 1);
-        if (a == b) continue;
-        edges.push_back({a, b});
+    if (out.rooms.size() < 5) {
+        if (reason) *reason = "too few reachable rooms";
+        return false;
     }
 
-    // Corridors start inside each room on the side facing the other room, so
-    // they never have to cross a third room to get out.
-    auto edgePoint = [](const RoomRect& r, float towardX, float towardZ) {
-        float cx = rectCenterX(r), cz = rectCenterZ(r);
-        float minx = r.x0 + 1.2f, maxx = r.x1 - 1.2f;
-        float minz = r.z0 + 1.2f, maxz = r.z1 - 1.2f;
-        if (maxx < minx) { minx = r.x0 + 0.2f; maxx = r.x1 - 0.2f; }
-        if (maxz < minz) { minz = r.z0 + 0.2f; maxz = r.z1 - 0.2f; }
-        float px = cx, pz = cz;
-        if (towardX > cx + 0.01f) px = maxx; else if (towardX < cx - 0.01f) px = minx;
-        if (towardZ > cz + 0.01f) pz = maxz; else if (towardZ < cz - 0.01f) pz = minz;
-        return glm::vec2(px, pz);
-    };
-
-    for (const Edge& e : edges) {
-        const RoomRect& A = out.rooms[e.a];
-        const RoomRect& B = out.rooms[e.b];
-        glm::vec2 pa = edgePoint(A, rectCenterX(B), rectCenterZ(B));
-        glm::vec2 pb = edgePoint(B, rectCenterX(A), rectCenterZ(A));
-        float ax = pa.x, az = pa.y;
-        float bx = pb.x, bz = pb.y;
-
-        // Two L options; try both, keep the first that fits.
-        for (int variant = 0; variant < 2; variant++) {
-            std::vector<CorridorRect> made;
-            if (variant == 0) {
-                // horizontal first, then vertical
-                float zc = az;
-                made.push_back({std::min(ax, bx) - kCorridorWidth * 0.5f, zc - kCorridorWidth * 0.5f,
-                                std::max(ax, bx) + kCorridorWidth * 0.5f, zc + kCorridorWidth * 0.5f, true});
-                float xc = bx;
-                made.push_back({xc - kCorridorWidth * 0.5f, std::min(az, bz) - kCorridorWidth * 0.5f,
-                                xc + kCorridorWidth * 0.5f, std::max(az, bz) + kCorridorWidth * 0.5f, false});
-            } else {
-                float xc = ax;
-                made.push_back({xc - kCorridorWidth * 0.5f, std::min(az, bz) - kCorridorWidth * 0.5f,
-                                xc + kCorridorWidth * 0.5f, std::max(az, bz) + kCorridorWidth * 0.5f, false});
-                float zc = bz;
-                made.push_back({std::min(ax, bx) - kCorridorWidth * 0.5f, zc - kCorridorWidth * 0.5f,
-                                std::max(ax, bx) + kCorridorWidth * 0.5f, zc + kCorridorWidth * 0.5f, true});
-            }
-
-            bool ok = true;
-            std::vector<CorridorRect> accepted;
-            for (const CorridorRect& c : made) {
-                // The two segments of one L share a corner, so only check
-                // against corridors that belong to other connections.
-                if (!corridorFree(c, out.rooms, (size_t)e.a, (size_t)e.b, out.corridors)) {
-                    ok = false;
+    // ---------------------------------------------------------------- walls
+    // Cap any corridor end that does not meet another corridor or a room:
+    // otherwise the player can see straight into the void.
+    for (const CorridorRect& c : out.corridors) {
+        for (int end = 0; end < 2; end++) {
+            float px, pz;
+            bool alongX = c.alongX;
+            if (alongX) { px = (end == 0) ? c.x0 : c.x1; pz = (c.z0 + c.z1) * 0.5f; }
+            else { px = (c.x0 + c.x1) * 0.5f; pz = (end == 0) ? c.z0 : c.z1; }
+            bool meets = false;
+            for (const CorridorRect& o : out.corridors) {
+                if (&o == &c) continue;
+                if (o.alongX == alongX) continue;
+                if (px >= o.x0 - 0.05f && px <= o.x1 + 0.05f && pz >= o.z0 - 0.05f && pz <= o.z1 + 0.05f) {
+                    meets = true;
                     break;
                 }
-                accepted.push_back(c);
             }
-            if (!ok) continue;
-            for (const CorridorRect& c : accepted) out.corridors.push_back(c);
-            break;
+            if (!meets) {
+                for (const RoomRect& r : out.rooms) {
+                    if (px >= r.x0 - 0.35f && px <= r.x1 + 0.35f && pz >= r.z0 - 0.35f && pz <= r.z1 + 0.35f) {
+                        meets = true;
+                        break;
+                    }
+                }
+            }
+            if (meets) continue;
+            if (alongX) out.walls.push_back({false, c.z0, c.z1, px, kCeiling, {}});
+            else out.walls.push_back({true, c.x0, c.x1, pz, kCeiling, {}});
         }
     }
 
-    // ------------------------------------------------------------ walls
     for (const RoomRect& r : out.rooms) addRoomWalls(r, out.walls);
     for (const CorridorRect& c : out.corridors) addCorridorWalls(c, out.walls);
     for (const CorridorRect& c : out.corridors) {
         for (size_t i = 0; i < out.rooms.size(); i++) {
-            if (corridorHitsRoom(c, out.rooms[i])) {
-                // Rebuild this room's wall list with the opening cut in.
-                cutOpening(out.rooms[i], c, out.walls);
-            }
+            if (corridorHitsRoom(c, out.rooms[i])) cutOpening(out.rooms[i], c, out.walls);
+        }
+    }
+    // Corridor junctions: each corridor's side walls are opened only where the
+    // perpendicular corridor really crosses them.
+    for (size_t i = 0; i < out.corridors.size(); i++) {
+        for (size_t j = 0; j < out.corridors.size(); j++) {
+            if (i == j) continue;
+            if (!corridorsOverlap(out.corridors[i], out.corridors[j])) continue;
+            cutJunction(out.walls, out.corridors[i], out.corridors[j]);
         }
     }
 
-    // -------------------------------------------------------- fixtures
-    for (const RoomRect& r : out.rooms) {
-        for (float x = r.x0 + 2.0f; x < r.x1 - 1.0f; x += 4.0f)
-            for (float z = r.z0 + 2.0f; z < r.z1 - 1.0f; z += 4.0f)
-                out.fixtures.push_back(glm::vec3(x, kCeiling - 0.16f, z));
-    }
+    // -------------------------------------------------------------- fixtures
     for (const CorridorRect& c : out.corridors) {
         float len = c.alongX ? (c.x1 - c.x0) : (c.z1 - c.z0);
-        for (float t = 2.0f; t < len - 1.0f; t += 4.0f) {
+        for (float t = 2.5f; t < len - 1.5f; t += 4.0f) {
             float x = c.alongX ? c.x0 + t : (c.x0 + c.x1) * 0.5f;
             float z = c.alongX ? (c.z0 + c.z1) * 0.5f : c.z0 + t;
             out.fixtures.push_back(glm::vec3(x, kCeiling - 0.16f, z));
         }
     }
+    for (const RoomRect& r : out.rooms) {
+        for (float x = r.x0 + 2.0f; x < r.x1 - 1.5f; x += 4.0f)
+            for (float z = r.z0 + 2.0f; z < r.z1 - 1.5f; z += 4.0f)
+                out.fixtures.push_back(glm::vec3(x, kCeiling - 0.16f, z));
+    }
 
-    // ------------------------------------------------------- navigation
-    // Nodes at room centres plus one per corridor, linked when they touch.
+    // ------------------------------------------------------------ nav graph
     for (const RoomRect& r : out.rooms) {
         NavNode node;
         node.pos = glm::vec3(rectCenterX(r), 0.0f, rectCenterZ(r));
@@ -318,14 +391,13 @@ bool generateLayout(int seed, Layout& out, std::string* reason) {
                 if (inA && inB) { linked = true; break; }
             }
             if (!linked) {
-                for (size_t r = 0; r < out.rooms.size(); r++) {
-                    const RoomRect& rr = out.rooms[r];
+                for (const RoomRect& rr : out.rooms) {
                     bool inA = a.x >= rr.x0 - 0.1f && a.x <= rr.x1 + 0.1f && a.z >= rr.z0 - 0.1f && a.z <= rr.z1 + 0.1f;
                     bool inB = b.x >= rr.x0 - 0.1f && b.x <= rr.x1 + 0.1f && b.z >= rr.z0 - 0.1f && b.z <= rr.z1 + 0.1f;
                     if (inA && inB) { linked = true; break; }
                 }
             }
-            if (linked && glm::distance(a, b) < 14.0f) {
+            if (linked && glm::distance(a, b) < 16.0f) {
                 out.nav[i].links.push_back((int)j);
                 out.nav[j].links.push_back((int)i);
             }
@@ -334,16 +406,22 @@ bool generateLayout(int seed, Layout& out, std::string* reason) {
 
     // ---------------------------------------------- spawn, exit, bounds
     if (!out.roomsConnected()) {
+        int reach = out.reachableRoomCount();
+        LOG_WARN("connectivity: %d/%zu rooms reachable, %zu corridors", reach, out.rooms.size(),
+                 out.corridors.size());
+        for (size_t i = 0; i < out.rooms.size() && i < 4; i++) {
+            int touching = 0;
+            for (const CorridorRect& c : out.corridors) if (corridorHitsRoom(c, out.rooms[i])) touching++;
+            LOG_WARN("  room %zu (%.1f,%.1f)-(%.1f,%.1f) touches %d corridors", i, out.rooms[i].x0,
+                     out.rooms[i].z0, out.rooms[i].x1, out.rooms[i].z1, touching);
+        }
         if (reason) *reason = "layout is not fully connected";
         return false;
     }
-    // Spawn in the room nearest the map edge, exit in the room farthest from it.
     int spawnRoom = 0;
     float bestEdge = 1e9f;
     for (size_t i = 0; i < out.rooms.size(); i++) {
-        float cx = std::fabs(rectCenterX(out.rooms[i]));
-        float cz = std::fabs(rectCenterZ(out.rooms[i]));
-        float edge = std::max(cx, cz);
+        float edge = std::max(std::fabs(rectCenterX(out.rooms[i])), std::fabs(rectCenterZ(out.rooms[i])));
         if (edge < bestEdge) { bestEdge = edge; spawnRoom = (int)i; }
     }
     int exitRoom = spawnRoom;
@@ -360,15 +438,13 @@ bool generateLayout(int seed, Layout& out, std::string* reason) {
     out.spawn = glm::vec3((sr.x0 + sr.x1) * 0.5f, 0.0f, (sr.z0 + sr.z1) * 0.5f);
     const RoomRect& er = out.rooms[exitRoom];
     out.exitPos = glm::vec3((er.x0 + er.x1) * 0.5f, 0.0f, (er.z0 + er.z1) * 0.5f);
-    // Face the spawn towards the room's nearest corridor mouth.
+    // Face the spawn towards the longest wall it does not touch, so the first
+    // view is across the room rather than into a wall two metres away.
     out.spawnYaw = 0.0f;
-    for (const CorridorRect& c : out.corridors) {
-        if (corridorHitsRoom(c, sr)) {
-            glm::vec3 target((c.x0 + c.x1) * 0.5f, 0.0f, (c.z0 + c.z1) * 0.5f);
-            glm::vec3 d = target - out.spawn;
-            out.spawnYaw = std::atan2(d.z, d.x);
-            break;
-        }
+    {
+        glm::vec2 size(sr.x1 - sr.x0, sr.z1 - sr.z0);
+        if (size.x >= size.y) out.spawnYaw = (rng.unit() < 0.5f) ? 0.0f : 3.14159265f;
+        else out.spawnYaw = (rng.unit() < 0.5f) ? 1.5707963f : -1.5707963f;
     }
 
     out.boundsMin = glm::vec2(1e9f);
