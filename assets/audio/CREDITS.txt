@@ -48,3 +48,6 @@ Processing: converted to 16-bit mono 22050 Hz WAV with ffmpeg. No other edits.
 Runtime library
   OpenAL Soft 1.25.2 (soft_oal.dll), LGPL-2.0
   https://github.com/kcat/openal-soft
+
+breath_sprint.wav - "Breathing Tired" (opengameart.org/content/breathing-tired), CC0 1.0.
+switch_click.wav, item_pickup.wav, power_on.wav - "10 Clicks and Switches" by Starninjas (opengameart.org/content/10-clicks-and-switches), CC0 1.0.

@@ -595,27 +595,64 @@ static bool generateLayoutOnce(int seed, Layout& out, std::string* reason) {
         node.pos = glm::vec3((c.x0 + c.x1) * 0.5f, 0.0f, (c.z0 + c.z1) * 0.5f);
         out.nav.push_back(node);
     }
+    // A node in the middle of every doorway: without these, a room centre and
+    // the corridor outside it have no walkable straight line between them.
+    for (const WallRun& w : out.walls) {
+        for (const Opening& o : w.openings) {
+            NavNode node;
+            float along = (o.a + o.b) * 0.5f;
+            node.pos = w.alongX ? glm::vec3(along, 0.0f, w.fixed) : glm::vec3(w.fixed, 0.0f, along);
+            out.nav.push_back(node);
+        }
+    }
+
+    // Two nodes are linked when the straight line between them never crosses a
+    // wall except through a doorway. That is a walkable edge, and it makes the
+    // graph usable for "can the player actually get from here to the exit".
+    auto crossesWall = [&](const glm::vec3& a, const glm::vec3& b) {
+        for (const WallRun& w : out.walls) {
+            float fixed = w.fixed;
+            float da = w.alongX ? (a.z - fixed) : (a.x - fixed);
+            float db = w.alongX ? (b.z - fixed) : (b.x - fixed);
+            if (da * db > 0.0f) continue;                 // both on the same side
+            float delta = db - da;
+            if (std::fabs(delta) < 1e-6f) continue;
+            float t = -da / delta;
+            // A wall that merely touches an endpoint is not a crossing: every
+            // doorway node sits exactly on a wall plane by construction.
+            if (t < 0.02f || t > 0.98f) continue;
+            float along = w.alongX ? (a.x + (b.x - a.x) * t) : (a.z + (b.z - a.z) * t);
+            // The wall has to actually reach the crossing point: wall runs are
+            // split, so most of them are short and end before the segment does.
+            if (along < w.a - 0.01f || along > w.b + 0.01f) continue;
+            bool throughOpening = false;
+            for (const Opening& o : w.openings)
+                if (along > o.a + 0.3f && along < o.b - 0.3f) throughOpening = true;
+            if (!throughOpening) return true;
+        }
+        return false;
+    };
     for (size_t i = 0; i < out.nav.size(); i++) {
         for (size_t j = i + 1; j < out.nav.size(); j++) {
             glm::vec3 a = out.nav[i].pos, b = out.nav[j].pos;
-            bool linked = false;
-            for (const CorridorRect& c : out.corridors) {
-                bool inA = a.x >= c.x0 - 0.1f && a.x <= c.x1 + 0.1f && a.z >= c.z0 - 0.1f && a.z <= c.z1 + 0.1f;
-                bool inB = b.x >= c.x0 - 0.1f && b.x <= c.x1 + 0.1f && b.z >= c.z0 - 0.1f && b.z <= c.z1 + 0.1f;
-                if (inA && inB) { linked = true; break; }
-            }
-            if (!linked) {
-                for (const RoomRect& rr : out.rooms) {
-                    bool inA = a.x >= rr.x0 - 0.1f && a.x <= rr.x1 + 0.1f && a.z >= rr.z0 - 0.1f && a.z <= rr.z1 + 0.1f;
-                    bool inB = b.x >= rr.x0 - 0.1f && b.x <= rr.x1 + 0.1f && b.z >= rr.z0 - 0.1f && b.z <= rr.z1 + 0.1f;
-                    if (inA && inB) { linked = true; break; }
-                }
-            }
-            if (linked && glm::distance(a, b) < 16.0f) {
-                out.nav[i].links.push_back((int)j);
-                out.nav[j].links.push_back((int)i);
-            }
+            if (glm::distance(a, b) > 8.0f) continue;
+            if (crossesWall(a, b)) continue;
+            out.nav[i].links.push_back((int)j);
+            out.nav[j].links.push_back((int)i);
         }
+    }
+
+    {
+        size_t total = 0;
+        int near = 0, blocked = 0;
+        for (size_t j = 1; j < out.nav.size() && !out.nav.empty(); j++) {
+            if (glm::distance(out.nav[0].pos, out.nav[j].pos) > 18.0f) continue;
+            near++;
+            if (crossesWall(out.nav[0].pos, out.nav[j].pos)) blocked++;
+        }
+        for (const NavNode& n : out.nav) total += n.links.size();
+        LOG_INFO("nav: %zu nodes, %zu links, node0 near=%d blocked=%d walls=%zu",
+                 out.nav.size(), total / 2, near, blocked, out.walls.size());
     }
 
     // ---------------------------------------------- spawn, exit, bounds

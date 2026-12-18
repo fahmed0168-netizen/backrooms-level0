@@ -2,6 +2,7 @@
 #include "../Core/Log.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace {
@@ -136,6 +137,73 @@ void Level::buildSharedMeshes() {
         GeometryBuilder g;
         g.addBox({-0.55f, -0.16f, -0.03f}, {0.55f, 0.16f, 0.03f}, 0.6f, false, 0x3F);
         exitSignMesh_ = g.build();
+    }
+    // Wall-mounted breaker panel: body, hinged cover line, four breaker nubs
+    // and a small status lamp on top. +Z is the outward face.
+    {
+        GeometryBuilder g;
+        g.addBox({-0.34f, 0.0f, 0.0f}, {0.34f, 1.90f, 0.36f}, 1.0f, false, 0x3F);
+        g.addBox({-0.31f, 0.06f, 0.36f}, {0.31f, 1.84f, 0.37f}, 0.7f, false, 0x3F);
+        g.addBox({0.18f, 0.95f, 0.37f}, {0.25f, 1.10f, 0.40f}, 0.6f, false, 0x3F);
+        g.addBox({-0.34f, 1.90f, 0.0f}, {0.34f, 1.93f, 0.36f}, 0.8f, false, 0x3F);
+        panelMesh_ = g.build();
+
+        GeometryBuilder br;
+        for (int i = 0; i < 4; i++) {
+            float y = 1.25f + (float)i * 0.10f;
+            br.addBox({-0.22f, y - 0.028f, 0.37f}, {0.02f, y + 0.028f, 0.43f}, 0.6f, false, 0x3F);
+        }
+        panelBreakerMesh_ = br.build();
+
+        GeometryBuilder lamp;
+        lamp.addBox({-0.035f, -0.018f, 0.0f}, {0.035f, 0.018f, 0.02f}, 0.6f, false, 0x3F);
+        panelLampMesh_ = lamp.build();
+    }
+    // Padlocked supply cabinet, also floor standing.
+    {
+        GeometryBuilder g;
+        g.addBox({-0.26f, 0.0f, 0.0f}, {0.26f, 1.30f, 0.30f}, 1.0f, false, 0x3F);
+        g.addBox({-0.23f, 0.05f, 0.30f}, {0.23f, 1.25f, 0.31f}, 0.7f, false, 0x3F);
+        g.addBox({0.12f, 0.55f, 0.31f}, {0.19f, 0.70f, 0.34f}, 0.6f, false, 0x3F);
+        cabinetMesh_ = g.build();
+    }
+    // Pickups, small enough to read as clutter on the carpet.
+    {
+        GeometryBuilder g;
+        g.addBox({-0.070f, -0.020f, -0.020f}, {0.070f, 0.020f, 0.020f}, 1.0f, false, 0x3F);
+        g.addBox({-0.090f, -0.012f, -0.012f}, {-0.070f, 0.012f, 0.012f}, 1.0f, false, 0x3F);
+        g.addBox({0.070f, -0.012f, -0.012f}, {0.090f, 0.012f, 0.012f}, 1.0f, false, 0x3F);
+        fuseMesh_ = g.build();
+    }
+    {
+        GeometryBuilder g;
+        g.addBox({-0.024f, -0.038f, -0.024f}, {0.024f, 0.038f, 0.024f}, 1.0f, false, 0x3F);
+        g.addBox({-0.010f, 0.038f, -0.010f}, {0.010f, 0.046f, 0.010f}, 1.0f, false, 0x3F);
+        batteryMesh_ = g.build();
+    }
+    {
+        GeometryBuilder g;
+        g.addBox({-0.055f, -0.006f, -0.012f}, {0.020f, 0.006f, 0.012f}, 1.0f, false, 0x3F);
+        g.addBox({0.020f, -0.006f, -0.014f}, {0.058f, 0.006f, -0.004f}, 1.0f, false, 0x3F);
+        g.addBox({0.020f, -0.006f, 0.004f}, {0.058f, 0.006f, 0.014f}, 1.0f, false, 0x3F);
+        keyMesh_ = g.build();
+    }
+    {
+        GeometryBuilder g;
+        g.addBox({-0.130f, -0.011f, -0.011f}, {0.020f, 0.011f, 0.011f}, 1.0f, false, 0x3F);
+        g.addBox({0.020f, -0.026f, -0.026f}, {0.140f, 0.026f, 0.026f}, 1.0f, false, 0x3F);
+        driverMesh_ = g.build();
+    }
+    // A standing figure: torso, head, legs, arms. Only ever seen at a distance.
+    {
+        GeometryBuilder g;
+        g.addBox({-0.21f, 0.86f, -0.11f}, {0.21f, 1.52f, 0.11f}, 1.0f, false, 0x3F);
+        g.addBox({-0.10f, 1.52f, -0.10f}, {0.10f, 1.76f, 0.10f}, 1.0f, false, 0x3F);
+        g.addBox({-0.20f, 0.86f, -0.09f}, {-0.08f, 0.0f, 0.09f}, 1.0f, false, 0x3F);
+        g.addBox({0.08f, 0.86f, -0.09f}, {0.20f, 0.0f, 0.09f}, 1.0f, false, 0x3F);
+        g.addBox({-0.30f, 0.72f, -0.07f}, {-0.21f, 1.48f, 0.07f}, 1.0f, false, 0x3F);
+        g.addBox({0.21f, 0.72f, -0.07f}, {0.30f, 1.48f, 0.07f}, 1.0f, false, 0x3F);
+        figureMesh_ = g.build();
     }
     // Hatch panel.
     {
@@ -280,6 +348,11 @@ bool Level::build(const MaterialLibrary& materials, int seed) {
 
     buildSharedMeshes();
 
+    // The hand-built test layout has no electrical puzzle.
+    hasPanel_ = false;
+    items_.clear();
+    panel_ = BreakerPanel{};
+
     // ------------------------------------------------------------ collision
     collision_.clear();
     for (const AABB& b : wallA_.collisionBoxes()) collision_.add(b);
@@ -322,6 +395,9 @@ void Level::destroy() {
     trimMesh_.destroy(); metalMesh_.destroy(); housingMesh_.destroy(); hatchMesh_.destroy();
     doorMesh_.destroy(); doorHandleMesh_.destroy(); diffuserMesh_.destroy(); noteMesh_.destroy();
     exitSignMesh_.destroy();
+    panelMesh_.destroy(); panelLampMesh_.destroy(); panelBreakerMesh_.destroy(); cabinetMesh_.destroy();
+    fuseMesh_.destroy(); batteryMesh_.destroy(); keyMesh_.destroy(); driverMesh_.destroy();
+    figureMesh_.destroy();
 }
 
 void Level::updateDoorCollision(Door& d) {
@@ -335,8 +411,57 @@ void Level::updateDoorCollision(Door& d) {
     if (d.collisionIndex < (int)collision_.boxes().size()) collision_.boxes()[d.collisionIndex] = box;
 }
 
+int Level::zoneFixtures(int zone) const {
+    int n = 0;
+    for (const Fixture& f : fixtures_) if (f.zone == zone) n++;
+    return n;
+}
+
+int Level::litFixtures(int zone) const {
+    int n = 0;
+    for (const Fixture& f : fixtures_) if (f.zone == zone && f.state != 3) n++;
+    return n;
+}
+
+void Level::setZonePower(int zone, bool on) {
+    for (Fixture& f : fixtures_) {
+        if (f.zone != zone) continue;
+        if (on) {
+            f.state = 0;
+            f.baseIntensity = 1.35f;
+            f.color = glm::vec3(1.0f, 0.94f, 0.80f);
+        } else {
+            f.state = 3;
+            f.baseIntensity = 0.03f;
+        }
+    }
+}
+
+// The main lever. Only the wired combination holds: anything else trips the
+// main and drops the whole zone back into the dark.
+void Level::throwMain() {
+    if (!hasPanel_) return;
+    BreakerPanel& p = panel_;
+    p.flashTimer = 1.1f;
+    if (!p.coverOpen || !p.hasFuse) return;
+    if (p.mask == 0) return;                 // nothing switched on, nothing to do
+    if (p.mask == p.requiredMask) {
+        p.powered = true;
+        p.tripped = false;
+        setZonePower(p.zone, true);
+        LOG_INFO("panel: circuit live (mask %d)", p.mask);
+    } else {
+        p.powered = false;
+        p.tripped = true;
+        p.mask = 0;
+        setZonePower(p.zone, false);
+        LOG_INFO("panel: main tripped, wired for %d", p.requiredMask);
+    }
+}
+
 void Level::update(float dt, float time, const glm::vec3& playerPos) {
     if (procedural_) streamTiles(playerPos, false);
+    if (hasPanel_ && panel_.flashTimer > 0.0f) panel_.flashTimer = std::max(0.0f, panel_.flashTimer - dt);
 
     // Doors swing smoothly toward their target angle.
     for (Door& d : doors_) {
@@ -429,16 +554,77 @@ void Level::draw(Renderer& renderer, const MaterialLibrary& materials) {
         renderer.submit(exitSignMesh_, materials.sign.material, model);
     }
 
-    // Paper and hatch details.
+    // The breaker cabinet, with a lamp that shows the state of its circuit.
+    if (hasPanel_) {
+        float yaw = std::atan2(panel_.normal.x, panel_.normal.z);
+        glm::mat4 model = glm::translate(glm::mat4(1.0f), panel_.position);
+        model = glm::rotate(model, yaw, glm::vec3(0, 1, 0));
+        Material body = materials.concrete.material;
+        body.tint = glm::vec3(0.96f, 0.96f, 0.94f);
+        renderer.submit(panelMesh_, body, model);
+        Material breakers = materials.paper.material;
+        breakers.tint = panel_.powered ? glm::vec3(0.90f, 0.88f, 0.80f) : glm::vec3(0.66f, 0.64f, 0.58f);
+        renderer.submit(panelBreakerMesh_, breakers, model);
+        // No power, no lamp: the only light on the panel is the one the player
+        // has just switched on (or the red flash when the main trips).
+        Material lamp = materials.sign.material;
+        lamp.emissive = panel_.powered ? 1.15f : (panel_.tripped && panel_.flashTimer > 0.0f ? 1.5f : 0.0f);
+        lamp.tint = panel_.powered ? glm::vec3(0.32f, 1.0f, 0.42f) : glm::vec3(1.0f, 0.30f, 0.20f);
+        glm::mat4 lampModel = glm::translate(model, glm::vec3(0.0f, 1.72f, 0.39f));
+        renderer.submit(panelLampMesh_, lamp, lampModel);
+    }
+
+    // Items lying on the floor, until somebody picks them up.
+    for (const Item& it : items_) {
+        if (it.taken) continue;
+        const Mesh* mesh = &fuseMesh_;
+        Material mat = materials.paper.material;
+        switch (it.kind) {
+            case ItemKind::Fuse:
+                mesh = &fuseMesh_;
+                mat.tint = glm::vec3(0.96f, 0.93f, 0.84f);
+                break;
+            case ItemKind::Battery:
+                mesh = &batteryMesh_;
+                mat.tint = glm::vec3(0.42f, 0.58f, 0.44f);
+                break;
+            case ItemKind::Key:
+                mesh = &keyMesh_;
+                mat.tint = glm::vec3(0.97f, 0.86f, 0.46f);
+                break;
+            default:
+                mesh = &driverMesh_;
+                mat.tint = glm::vec3(0.88f, 0.62f, 0.36f);
+                break;
+        }
+        glm::mat4 model = glm::translate(glm::mat4(1.0f), it.position);
+        model = glm::rotate(model, (float)((int)(it.position.x * 7.0f + it.position.z * 13.0f) % 628) * 0.01f,
+                            glm::vec3(0, 1, 0));
+        renderer.submit(*mesh, mat, model);
+    }
+
+    // The figure, when the director wants it seen. Flat black so it reads as a
+    // shape at the end of a corridor rather than a character.
+    if (figureFade_ >= 0.99f) {
+        Material dark = materials.door.material;
+        dark.tint = glm::vec3(0.05f, 0.05f, 0.06f);
+        dark.emissive = 0.0f;
+        dark.useNormalMap = false;
+        glm::mat4 model = glm::translate(glm::mat4(1.0f), figurePos_);
+        model = glm::rotate(model, figureYaw_, glm::vec3(0, 1, 0));
+        renderer.submit(figureMesh_, dark, model);
+    }
+
+    // Paper, cabinets and hatch details.
     for (const Inspectable& ins : inspectables_) {
         glm::mat4 model = glm::translate(glm::mat4(1.0f), ins.position);
-        if (ins.prompt == "READ NOTE" || ins.prompt == "EXAMINE EXIT") {
-            float yaw = std::atan2(ins.normal.x, ins.normal.z);
-            model = glm::rotate(model, yaw, glm::vec3(0, 1, 0));
+        float yaw = std::atan2(ins.normal.x, ins.normal.z);
+        model = glm::rotate(model, yaw, glm::vec3(0, 1, 0));
+        if (ins.grantsItem >= 0) {
+            renderer.submit(cabinetMesh_, materials.hatch.material, model);
+        } else if (ins.prompt == "READ NOTE" || ins.prompt == "EXAMINE EXIT") {
             renderer.submit(noteMesh_, materials.paper.material, model);
         } else {
-            float yaw = std::atan2(ins.normal.x, ins.normal.z);
-            model = glm::rotate(model, yaw, glm::vec3(0, 1, 0));
             renderer.submit(hatchMesh_, materials.hatch.material, model);
         }
     }
@@ -667,6 +853,212 @@ bool Level::buildProcedural(const MaterialLibrary& materials, int seed) {
         idx++;
     }
     housingMesh_ = housings_.build();
+
+    // ---------------------------------------------- electrical maintenance wing
+    // One room holds the panel for a dead circuit. The screwdriver that opens
+    // it, the key to the supply cabinet and the spare fuse are spread out, so
+    // restoring the lights means exploring and reading, not guessing.
+    hasPanel_ = false;
+    items_.clear();
+    panel_ = BreakerPanel{};
+    Inspectable panelCabinet, panelNote;
+    bool havePanelCabinet = false, havePanelNote = false;
+    if ((int)layout_.rooms.size() >= 2) {
+        const int roomCount = (int)layout_.rooms.size();
+        int maint = -1;
+        for (int k = 1; k <= roomCount && maint < 0; k++) {
+            int cand = (layout_.spawnRoom + k * 2 + 1) % roomCount;
+            if (cand != layout_.spawnRoom && cand != layout_.exitRoom) maint = cand;
+        }
+        if (maint < 0) maint = (layout_.spawnRoom + 1) % roomCount;
+        auto otherRoom = [&](int from, int skipA, int skipB) {
+            for (int k = 1; k <= roomCount; k++) {
+                int cand = (from + k) % roomCount;
+                if (cand != skipA && cand != skipB && cand != maint && cand != layout_.spawnRoom)
+                    return cand;
+            }
+            return (from + 1) % roomCount;
+        };
+        const int keyRoom = otherRoom(maint, layout_.exitRoom, maint);
+        const int batteryRoomA = otherRoom(keyRoom, layout_.exitRoom, maint);
+        const int batteryRoomB = otherRoom(batteryRoomA, keyRoom, maint);
+        const RoomRect& mr = layout_.rooms[maint];
+        const float mcx = (mr.x0 + mr.x1) * 0.5f;
+        const float mcz = (mr.z0 + mr.z1) * 0.5f;
+
+        // The two circuits this wing is wired for. Fixed by the seed, written
+        // on the note in the room, so the puzzle always has one answer.
+        int c1 = ((seed % 4) + 4) % 4;
+        int c2 = (c1 + 1 + (int)(hash01((float)seed * 3.7f) * 3.0f)) % 4;
+        if (c2 == c1) c2 = (c1 + 1) % 4;
+        panel_.requiredMask = (1 << c1) | (1 << c2);
+
+        auto clearSpot = [&](float x, float z, float r) {
+            if (x < mr.x0 + 0.6f || x > mr.x1 - 0.6f) return false;
+            if (z < mr.z0 + 0.6f || z > mr.z1 - 0.6f) return false;
+            return !collision_.overlapsAnything(glm::vec3(x, 0.0f, z), r, 1.95f);
+        };
+        bool placed = false;
+        for (float dz = 0.0f; dz <= 4.5f && !placed; dz += 0.9f)
+            for (float dx = 0.0f; dx <= 4.5f && !placed; dx += 0.9f) {
+                float x = mr.x0 + 1.1f + dx, z = mr.z0 + 1.1f + dz;
+                if (!clearSpot(x, z, 0.45f)) continue;
+                panel_.position = glm::vec3(x, 0.0f, z);
+                placed = true;
+            }
+        if (!placed) panel_.position = glm::vec3(mcx, 0.0f, mcz);
+        glm::vec2 face(mcx - panel_.position.x, mcz - panel_.position.z);
+        if (glm::length(face) < 0.2f) face = glm::vec2(1.0f, 0.0f);
+        face = glm::normalize(face);
+        panel_.normal = glm::vec3(face.x, 0.0f, face.y);
+        panel_.zone = 1;
+        panel_.collisionIndex = (int)collision_.boxes().size();
+        {
+            glm::vec3 c = panel_.position + panel_.normal * 0.18f;
+            collision_.add({{c.x - 0.32f, 0.0f, c.z - 0.32f}, {c.x + 0.32f, 1.95f, c.z + 0.32f}});
+        }
+        hasPanel_ = true;
+
+        // The padlocked cabinet that holds the spare fuse.
+        {
+            glm::vec2 side(-panel_.normal.z, panel_.normal.x);
+            const glm::vec2 dirs[2] = {side, glm::vec2(-side.x, -side.y)};
+            glm::vec3 cpos = panel_.position + glm::vec3(side.x, 0.0f, side.y) * 1.3f;
+            bool ok = false;
+            for (int d = 0; d < 2 && !ok; d++) {
+                for (int k = 1; k <= 4 && !ok; k++) {
+                    glm::vec3 p = panel_.position + glm::vec3(dirs[d].x, 0.0f, dirs[d].y) * (1.3f * (float)k);
+                    if (!clearSpot(p.x, p.z, 0.4f)) continue;
+                    cpos = p;
+                    ok = true;
+                }
+            }
+            if (!ok) {
+                // Last resort: the corner of the room furthest from the panel,
+                // so it never stands between the player and the panel.
+                const glm::vec3 corners[4] = {glm::vec3(mr.x0 + 0.8f, 0.0f, mr.z0 + 0.8f),
+                                              glm::vec3(mr.x1 - 0.8f, 0.0f, mr.z0 + 0.8f),
+                                              glm::vec3(mr.x0 + 0.8f, 0.0f, mr.z1 - 0.8f),
+                                              glm::vec3(mr.x1 - 0.8f, 0.0f, mr.z1 - 0.8f)};
+                float best = -1.0f;
+                for (const glm::vec3& c : corners) {
+                    float d = glm::length(glm::vec2(c.x - panel_.position.x, c.z - panel_.position.z));
+                    if (d > best && clearSpot(c.x, c.z, 0.4f)) {
+                        best = d;
+                        cpos = c;
+                    }
+                }
+            }
+            Inspectable cab;
+            cab.position = glm::vec3(cpos.x, 0.0f, cpos.z);
+            glm::vec2 cf(panel_.position.x - cpos.x, panel_.position.z - cpos.z);
+            if (glm::length(cf) < 0.2f) cf = glm::vec2(1.0f, 0.0f);
+            cf = glm::normalize(cf);
+            cab.normal = glm::vec3(cf.x, 0.0f, cf.y);
+            cab.prompt = "OPEN CABINET";
+            cab.title = "SUPPLY CABINET";
+            cab.locked = true;
+            cab.requiresItem = (int)ItemKind::Key;
+            cab.grantsItem = (int)ItemKind::Fuse;
+            cab.lockedBody =
+                "A steel supply cabinet, padlocked through the handle.\n\n"
+                "The lock is cheap and the hasp is bent. It would open with the right key.";
+            cab.body =
+                "The padlock comes away in your hand.\n\n"
+                "Inside: a coil of wire, three dead ballasts, and a ceramic cartridge fuse\n"
+                "in a cardboard sleeve. You take the fuse.";
+            cab.collisionIndex = (int)collision_.boxes().size();
+            {
+                glm::vec3 c = cab.position + cab.normal * 0.16f;
+                collision_.add({{c.x - 0.3f, 0.0f, c.z - 0.3f}, {c.x + 0.3f, 1.32f, c.z + 0.3f}});
+            }
+            panelCabinet = cab;
+            havePanelCabinet = true;
+        }
+
+        // The note that carries the answer, on the wall of the same room.
+        {
+            auto wallOpenAt = [&](float fixed, bool alongXWall, float centre, float halfW) {
+                for (const WallRun& w : layout_.walls) {
+                    if (w.alongX != alongXWall) continue;
+                    if (std::fabs(w.fixed - fixed) > 0.25f) continue;
+                    for (const ::Opening& o : w.openings)
+                        if (centre + halfW > o.a && centre - halfW < o.b) return true;
+                }
+                return false;
+            };
+            float noteZ = mcz;
+            for (int k = 0; k < 6 && wallOpenAt(mr.x0, false, noteZ, 0.5f); k++)
+                noteZ = mcz + (float)(k + 1) * 0.9f * ((k % 2) ? 1.0f : -1.0f);
+            noteZ = std::max(mr.z0 + 0.5f, std::min(mr.z1 - 0.5f, noteZ));
+            char body[640];
+            std::snprintf(body, sizeof(body),
+                          "THIS WING IS ON ITS OWN LEG.\n\n"
+                          "CIRCUIT %d AND CIRCUIT %d ARE THE ONLY ONES HOLDING.\n"
+                          "PUT ANYTHING ELSE UP AND THE MAIN DROPS THE WHOLE WING.\n\n"
+                          "SPARE FUSE IS IN THE LOCKED CABINET. THE KEY WENT WITH\n"
+                          "THE LAST SHIFT.\n"
+                          "- M.",
+                          c1 + 1, c2 + 1);
+            Inspectable note;
+            note.position = glm::vec3(mr.x0 + 0.14f, 1.45f, noteZ);
+            note.normal = glm::vec3(1.0f, 0.0f, 0.0f);
+            note.prompt = "READ NOTE";
+            note.title = "PANEL LOG";
+            note.body = body;
+            note.collisionIndex = (int)collision_.boxes().size();
+            collision_.add({{note.position.x - 0.03f, note.position.y - 0.16f, note.position.z - 0.12f},
+                            {note.position.x + 0.03f, note.position.y + 0.16f, note.position.z + 0.12f}});
+            panelNote = note;
+            havePanelNote = true;
+        }
+
+        // Loose items, one per room, all on the floor where they can be seen.
+        auto addItem = [&](ItemKind kind, const char* name, const char* desc, const glm::vec3& pos) {
+            Item it;
+            it.kind = kind;
+            it.name = name;
+            it.description = desc;
+            it.position = pos;
+            items_.push_back(it);
+        };
+        addItem(ItemKind::Screwdriver, "FLATHEAD SCREWDRIVER",
+                "A worn flathead. The panel cover is held on by two of these.",
+                panel_.position + panel_.normal * 1.0f + glm::vec3(0.0f, 0.055f, 0.0f));
+        {
+            const RoomRect& kr = layout_.rooms[keyRoom];
+            addItem(ItemKind::Key, "BRASS KEY",
+                    "A small brass key on a wire ring. It would fit a cheap cabinet lock.",
+                    glm::vec3(kr.x0 + 0.9f, 0.055f, kr.z0 + 0.9f));
+            const RoomRect& b1 = layout_.rooms[batteryRoomA];
+            addItem(ItemKind::Battery, "BATTERY",
+                    "A part-used cell. The flashlight takes these.",
+                    glm::vec3(b1.x1 - 0.9f, 0.055f, b1.z0 + 0.9f));
+            const RoomRect& b2 = layout_.rooms[batteryRoomB];
+            addItem(ItemKind::Battery, "BATTERY",
+                    "A part-used cell. The flashlight takes these.",
+                    glm::vec3(b2.x0 + 0.9f, 0.055f, b2.z1 - 0.9f));
+        }
+
+        // Everything near the maintenance room loses its lights with the circuit.
+        {
+            const RoomRect& sr = layout_.rooms[layout_.spawnRoom];
+            int dead = 0;
+            for (Fixture& f : fixtures_) {
+                bool inSpawn = f.position.x > sr.x0 - 1.5f && f.position.x < sr.x1 + 1.5f &&
+                               f.position.z > sr.z0 - 1.5f && f.position.z < sr.z1 + 1.5f;
+                float d = glm::length(glm::vec2(f.position.x - mcx, f.position.z - mcz));
+                if (inSpawn || d > 24.0f) continue;
+                f.zone = 1;
+                f.state = 3;
+                f.baseIntensity = 0.03f;
+                f.current = 0.02f;
+                dead++;
+            }
+            LOG_INFO("panel: wired for circuits %d and %d, %d fixtures on the dead zone, %zu items placed",
+                     c1 + 1, c2 + 1, dead, items_.size());
+        }
+    }
     {
         int counts[4] = {0, 0, 0, 0};
         for (const Fixture& f : fixtures_) counts[std::max(0, std::min(3, f.state))]++;
@@ -702,6 +1094,8 @@ bool Level::buildProcedural(const MaterialLibrary& materials, int seed) {
     }
 
     inspectables_.clear();
+    if (havePanelCabinet) inspectables_.push_back(panelCabinet);
+    if (havePanelNote) inspectables_.push_back(panelNote);
     auto addNote = [&](const RoomRect& r, const char* title, const char* body) {
         Inspectable note;
         note.position = glm::vec3(r.x0 + 0.14f, 1.45f, (r.z0 + r.z1) * 0.5f);

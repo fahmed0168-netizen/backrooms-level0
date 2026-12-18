@@ -1,141 +1,86 @@
 THE BACKROOMS: LEVEL 0
-Build 0.5.2 - procedural Level 0; every generated map is checked to be walkable
+Build 1.0.0
 
 HOW TO RUN
-  1. Unzip this folder anywhere.
+  1. Unzip this folder anywhere. Keep the files together.
   2. Double-click BACKROOMS.exe
-  3. If nothing happens, open backrooms-log.txt in the same folder - it says why.
+  3. If the window never appears, open backrooms-log.txt next to the exe. It
+     says what failed.
 
 REQUIREMENTS
-  Windows 10/11 64-bit, a GPU driver with OpenGL 3.3 (GeForce GT 210 or better).
-  Nothing to install: the exe carries its own runtime.
+  Windows 10/11 64-bit. A GPU driver with OpenGL 3.3 (GeForce GT 210 1 GB or
+  better). 8 GB RAM. Nothing to install: the runtime is in the folder.
+  If your card struggles, use LOW preset at 1280x720 or switch to 800x600 in
+  SETTINGS. LOW renders at 0.72 of the window resolution with 256 px textures
+  and no normal maps.
 
 CONTROLS
-  W A S D     move
-  Mouse       look
-  Shift       sprint (uses stamina)
-  Ctrl or C   crouch
-  Alt         slow walk
-  E           interact (doors, notes)
-  Esc         pause
-  F3          debug overlay (fps, frame time, position)
-  F11         fullscreen
+  W A S D      move
+  Mouse        look
+  Shift        sprint (uses stamina)
+  Ctrl or C    crouch
+  Alt          slow walk
+  E            interact (doors, notes, panels, cabinets, the exit)
+  F            flashlight on/off (mouse wheel adjusts brightness)
+  Tab or I     inventory
+  Esc          pause menu
+  F5 / F9      save / load
+  F8           encounters on/off
+  F3           debug overlay (fps, frame time, position)
+  F11          fullscreen
 
-SETTINGS
-  Title screen -> SETTINGS, or Esc -> SETTINGS while playing.
-  Sensitivity, field of view, render scale, master volume, invert mouse Y,
-  fullscreen, VSync, debug overlay, quality preset (LOW / MEDIUM / HIGH) and
-  resolution. Everything applies immediately and is saved.
+HOW TO PLAY
+  You wake in a yellow room. Find your way out.
+  There is a dead wing of the building whose lights are out. The maintenance
+  room holds the panel that feeds it; a note on the wall says which circuits
+  hold. You will need a screwdriver, the key to the supply cabinet and a fuse
+  before the main will stay up. Everything else you find - batteries, notes,
+  the flashlight - is there for a reason.
+  The green sign is the exit. It is not always close.
 
 WHAT IS IN THIS BUILD
-  - Native C++17 engine, OpenGL 3.3 renderer, window, input, camera
-  - First-person controller: inertia, sprint, crouch, slow walk, stamina,
+  - Native C++17 engine: OpenGL 3.3 core renderer, GLFW, GLM, OpenAL Soft,
+    procedural materials generated at load, no engine middleware
+  - Procedural Level 0: rooms and corridors joined by doorways, checked for
+    walkability before a single frame is drawn. A layout where any room is
+    sealed, unreachable, or opens onto the void is rejected and regenerated.
+  - Streamed geometry, forward rendering, up to eight lights, distance fog,
+    contact shading, ACES tone mapping
+  - First-person controller: inertia, sprint with stamina, crouch, slow walk,
     head bob, landing dip, collision and sliding
-  - A corridor-scale test area with rooms, columns, doors, notes and 16
-    fluorescent fixtures that each behave differently
-  - Procedural wallpaper, carpet, ceiling, door and light materials
-  - Mouse-driven menus, HUD, settings, reading overlay
+  - Fluorescent fixtures that flicker, brown out and die on their own schedule
+  - Audio: real CC0/CC-BY recordings only (footsteps on carpet, concrete and
+    stairs, room tone, buzzing fixtures, doors, drips, breathing, switches).
+    Full credits are in the CREDITS screen on the title menu and in
+    audio/CREDITS.txt.
+  - Gameplay: pickups and inventory, the electrical panel puzzle, a padlocked
+    supply cabinet, notes, a handheld flashlight with battery drain and cell
+    replacement, sprint breathing
+  - Encounter director: rare distant sounds, lights that misbehave, a figure
+    at the end of a room that is gone when you look away. Long silences
+    between events, never the same event twice in a row, reproducible from the
+    level seed. F8 turns it off.
+  - Saving: F5 and F9, one slot, CONTINUE on the title screen
+  - An ending: the service door behind the green sign, and the level clears
+  - Menus: title, pause, settings (quality preset, resolution, render scale,
+    VSync, fullscreen, sensitivity, FOV, volume), inventory, credits
 
-WHAT IS NOT IN IT YET (next phases)
-  Phase 3 procedural world and chunk streaming
-  Phase 4 material detail pass
-  Phase 5 lighting, shadows, ambient occlusion, post processing
-  Phase 6 spatial audio
-  Phase 7 objectives, electrical puzzles, inventory, flashlight
-  Phase 8 horror encounter director
-  Phase 9 save system, full menus, Level 0 ending
-  Phase 10 optimisation and final presets
+FRAME TIME
+  benchmark.txt in this folder is a real measurement taken on the machine this
+  build was tested on, which is a software renderer - not your GPU. Use it to
+  compare presets, not to predict your frame rate. On your machine run:
 
-CREDITS
-  Lato font (SIL Open Font License 1.1), GLFW (zlib), GLM (MIT),
-  stb (public domain). All game textures and geometry are generated in code.
+      BACKROOMS.exe --bench 300 --preset 0
 
-CHANGES IN 0.3.0
-  - Camera and movement smoothing: mouse look is applied once per frame instead of
-    once per physics step (it was being multiplied at low frame rates), the camera
-    is interpolated between fixed steps, head bob is gentler, sprint FOV change is
-    smaller, strafe lean is smaller.
-  - Fixed falling through the floor when pushed into a wall: collision now ignores
-    floor/ceiling slabs in the horizontal pass, substeps movement, and pushes out
-    along the smallest overlap. A safety net returns you to the last floor if you
-    ever leave the world.
-  - Fixed the door leaf flickering (leaf inset inside its frame, no coplanar faces).
-  - Procedural generation (phase 3) is in the build but opt-in for now:
-    BACKROOMS.exe --level proc   (default is the fixed test layout)
+  which writes benchmark.txt again with your own numbers. Please send that
+  file back.
 
-CHANGES IN 0.3.1
-  - Procedural generator rebuilt on a corridor grid: corridors on a 14 m grid,
-    cells filled with rooms that open onto a corridor along their own wall,
-    a fraction of segments removed for dead ends and junctions, connectivity
-    validated, rooms that would be unreachable are not generated.
-  - Still opt-in: BACKROOMS.exe --level proc
+  Known limits of this build: no shadows, no ambient occlusion pass, no bloom.
+  They were left out on purpose to keep the frame time inside what a GT 210
+  can do.
 
-CHANGES IN 0.4.0
-  - The procedural Level 0 is now the default. BACKROOMS.exe --level fixed runs the
-    hand-built test layout for comparison.
-  - Fixed: corridor ends that led nowhere are now capped with a wall (that was the
-    black hole at the end of a corridor).
-  - Fixed: ceiling fixtures now draw their glowing diffuser panel in the procedural
-    layout (the shared meshes were only being built for the fixed layout).
-  - Doors, notes and fixtures now all appear in generated levels.
-
-CHANGES IN 0.4.1
-  - FIXED: a room could be sealed with no way out, which is what made 0.4.0 spawn
-    inside a closed box. Rooms now open through both the room wall and the
-    corridor wall, and a corridor that only ends against another corridor's wall
-    no longer cuts a hole into the void.
-  - Every generated layout is now walked by the game before it is used: a 0.25 m
-    flood fill over the real walls. Every room, every corridor and the exit must
-    be reachable from spawn and no corridor end may open into the void. A layout
-    that fails is thrown away and regenerated; if 40 attempts all fail the game
-    refuses to start rather than showing a sealed room.
-  - The player now spawns facing the doorway, so the way out is the first thing
-    on screen.
-  - New self-test checks: layout_walkable and sealed_room_rejected (the second
-    proves the check fails on a sealed room).
-  - Verified over 100 seeds: 0 generator failures.
-
-CHANGES IN 0.4.2
-  - The exit room now has a visible marker: a lit green sign panel on the wall.
-    Examining it gives a short description of the way out.
-  - Fixed the dark slab that was drawn next to the sign: the exit marker was
-    drawn with the hatch panel mesh.
-
-CHANGES IN 0.5.0 (phase 4, materials)
-  - Three wallpaper variants, picked per wall run from the wall's own position,
-    so neighbouring walls no longer share one repeated texture. Each variant has
-    its own roll tone, seam and stain pattern.
-  - Existing surface detail kept and now visible on more surfaces: paper fibre
-    and embossed stripes, grime creeping up from the carpet, water marks, carpet
-    pile with clumping and stains, ceiling panel grooves, edge grime, discolour-
-    ation and water rings.
-
-CHANGES IN 0.5.1 (phase 5, first pass: fill light)
-  - Ambient fill raised (LOW 0.135 -> 0.175, MEDIUM 0.115 -> 0.135, HIGH 0.10 ->
-    0.105) so an unlit corridor or a doorway beyond the lights reads as dim
-    instead of black. The presets now differ in fill as well as resolution.
-  - Everything else in the lighting path was already there and is unchanged:
-    per-pixel point lights with squared falloff, wrapped diffuse, cheap contact
-    AO on vertical surfaces, distance fog, ACES tone mapping, dither and vignette.
-
-CHANGES IN 0.5.2 (phase 4, continued)
-  - Three carpet variants and two ceiling variants, picked per 24 m tile from
-    the tile's position, so the floor and the ceiling tiles change character as
-    you move through the level instead of repeating one image everywhere.
-
-CHANGES IN 0.6.1 (phase 6, audio continued)
-  - Room tone: a 40 s CC0 ambience loop plays quietly under everything.
-  - Doors: opening or closing one plays a recorded creak at the door's position.
-  - Distant water drips at irregular intervals, placed around the player so they
-    come from somewhere in the level rather than from the speakers.
-  - All recordings are real; credits and licences in audio/CREDITS.txt.
-
-CHANGES IN 0.7.0
-  - Concrete utility rooms: about one room in six has a bare concrete floor
-    instead of carpet, with its own texture, and footsteps change to a harder
-    recording when you walk on it.
-  - Save and load: F5 saves, F9 loads, and the title screen shows CONTINUE when
-    a save exists. A save stores the level seed, position, view, stamina, door
-    states and which notes you have read, so loading rebuilds the same level.
-  - New self-test check save_roundtrip: save, walk away, load, and the position,
-    view and door states must come back exactly.
+TROUBLESHOOTING
+  Black screen at start      - update the GPU driver, or run with --preset 0
+  No sound                   - check audio/next to the exe; if a file is
+                               missing the game runs silent, it will not crash
+  Mouse won't look around    - click once inside the window

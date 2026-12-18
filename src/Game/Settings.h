@@ -16,7 +16,13 @@ struct Settings {
     float masterVolume = 0.8f;
     bool showDebug = false;
 
-    int textureSize() const { return preset == 0 ? 512 : 1024; }
+    int textureSize() const { return preset == 0 ? 256 : (preset == 1 ? 512 : 1024); }
+    // Presets change real work per frame, not just a label: LOW renders at a
+    // reduced internal resolution, drops the normal maps and draws less of the
+    // level ahead of the player.
+    float presetRenderScale() const { return preset == 0 ? 0.72f : (preset == 1 ? 0.90f : 1.0f); }
+    bool normalMaps() const { return preset > 0; }
+    float streamRadius() const { return preset == 0 ? 52.0f : (preset == 1 ? 66.0f : 80.0f); }
     float ambient() const { return preset == 0 ? 0.175f : (preset == 1 ? 0.135f : 0.105f); }
     float fogDensity() const { return preset == 0 ? 0.050f : (preset == 1 ? 0.045f : 0.040f); }
     float mouseRadiansPerPixel() const { return sensitivity * 0.001f; }

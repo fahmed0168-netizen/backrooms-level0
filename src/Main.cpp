@@ -125,6 +125,7 @@ int runGame(int argc, char** argv) {
 
     GameOptions options;
     options.benchFrames = args.benchFrames;
+    options.preset = args.preset;
     options.shotDir = args.shotDir;
     options.seed = args.seed;
     options.startInMenu = args.menu;

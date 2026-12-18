@@ -19,6 +19,7 @@ file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Physics/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Player/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/UI/*.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Audio/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Game/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Main.cpp
 )
@@ -51,6 +52,12 @@ target_include_directories(Backrooms PRIVATE
     ${THIRD}
     ${THIRD}/glm
     ${THIRD}/stb)
+
+if(NOT WIN32)
+    target_link_libraries(Backrooms PRIVATE dl)
+endif()
+
+target_compile_definitions(Backrooms PRIVATE BACKROOMS_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
 
 if(WIN32)
     target_include_directories(Backrooms PRIVATE ${THIRD}/glfw_include)

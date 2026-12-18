@@ -45,6 +45,12 @@ uniform vec3 uLightColor[8];
 uniform float uLightRange[8];
 uniform int uLightCount;
 
+uniform vec3 uFlashPos;
+uniform vec3 uFlashDir;
+uniform vec2 uFlashCone;      // x = cos(inner), y = cos(outer)
+uniform float uFlashIntensity;
+uniform float uFlashRange;
+
 uniform vec3 uFogColor;
 uniform float uFogDensity;
 uniform float uAmbient;
@@ -89,6 +95,25 @@ void main() {
         vec3 H = normalize(L + V);
         float spec = pow(max(dot(N, H), 0.0), shininess) * (1.0 - rough) * 0.6;
         color += uLightColor[i] * atten * (albedo * mix(ndl, wrapped, 0.65) + spec);
+    }
+
+    // Handheld flashlight: a real cone with a soft edge and inverse-square
+    // falloff, so it lights the carpet ahead and not the walls behind you.
+    if (uFlashIntensity > 0.001) {
+        vec3 toL = uFlashPos - vWorldPos;
+        float d = length(toL);
+        vec3 L = toL / max(d, 0.0001);
+        float spot = dot(-L, normalize(uFlashDir));
+        float cone = smoothstep(uFlashCone.y, uFlashCone.x, spot);
+        if (cone > 0.001 && d < uFlashRange) {
+            float atten = 1.0 - d / uFlashRange;
+            atten *= atten;
+            float ndl = max(dot(N, L), 0.0);
+            vec3 H2 = normalize(L + V);
+            float spec = pow(max(dot(N, H2), 0.0), shininess) * (1.0 - rough) * 0.5;
+            color += vec3(1.0, 0.97, 0.90) * uFlashIntensity * cone * atten *
+                     (albedo * ndl + spec);
+        }
     }
 
     color += albedo * uEmissive;

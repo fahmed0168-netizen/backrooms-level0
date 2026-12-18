@@ -154,6 +154,16 @@ void Renderer::setLights(const std::vector<Light>& lights) {
     meshShader_.setFloatArray("uLightRange[0]", rng, 8);
 }
 
+void Renderer::setFlashlight(const glm::vec3& position, const glm::vec3& direction, float intensity,
+                             float range, float innerCos, float outerCos) {
+    meshShader_.use();
+    meshShader_.setVec3("uFlashPos", position);
+    meshShader_.setVec3("uFlashDir", direction);
+    meshShader_.setVec2("uFlashCone", glm::vec2(innerCos, outerCos));
+    meshShader_.setFloat("uFlashIntensity", intensity);
+    meshShader_.setFloat("uFlashRange", range);
+}
+
 void Renderer::submit(const Mesh& mesh, const Material& material, const glm::mat4& model) {
     if (!mesh.valid()) return;
     glm::vec3 center = glm::vec3(model * glm::vec4(mesh.boundsCenter(), 1.0f));

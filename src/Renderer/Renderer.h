@@ -47,6 +47,9 @@ public:
     void beginScene(const glm::mat4& view, const glm::mat4& proj, const glm::vec3& cameraPos,
                     const FogSettings& fog, float ambient);
     void setLights(const std::vector<Light>& lights);
+    // Handheld flashlight. intensity 0 turns it off.
+    void setFlashlight(const glm::vec3& position, const glm::vec3& direction, float intensity,
+                       float range, float innerCos, float outerCos);
     void submit(const Mesh& mesh, const Material& material, const glm::mat4& model);
     void endScene();
     void present();

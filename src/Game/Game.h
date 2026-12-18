@@ -17,6 +17,7 @@ struct GameOptions {
     bool startInMenu = true;
     bool applyVsync = true;
     bool fixedLevel = false;   // --level fixed: the hand-built test layout
+    int  preset = -1;          // --preset 0/1/2, -1 keeps the saved setting
 };
 
 class Game {
@@ -30,8 +31,8 @@ public:
     void runPlanRender(const std::string& path);   // top-down map of the generated layout
 
 private:
-    enum class State { Title, Playing, Paused, Settings };
-    enum class Target { None, Door, Inspect };
+    enum class State { Title, Playing, Paused, Settings, Ending, Credits };
+    enum class Target { None, Door, Inspect, Panel };
 
     void updateSimulation(float dt);
     void renderScene(const glm::mat4& view, const glm::mat4& proj, const glm::vec3& eye,
@@ -43,7 +44,41 @@ private:
     bool loadGame(const std::string& path);
     bool saveExists() const;
     std::string savePath() const { return "save/slot1.sav"; }
+    // Phase 7: inventory, pickups and the electrical panel.
+    void pickUpNearby();
+    void usePanel();
+    bool installFuse();
+    void toggleBreaker(int circuit);
+    void throwMainLever();
+    void openInventory();
+    void closeInventory();
+    void showReading(const std::string& title, const std::string& body);
+    bool overlayOpen() const { return reading_ || panelOpen_ || inventoryOpen_; }
+    int itemCount(int kind) const;
+    void addItem(int kind, int n = 1);
+    bool consumeItem(int kind);
+    // Phase 8: the encounter director.
+    void resetDirector();
+    void updateDirector(float dt);
+    int  pickDirectorKind();
+    bool directorSpot(glm::vec3& out, float minDist, float maxDist, bool needSight);
+    bool fireDirectorEvent(int kind);
+    unsigned nextDirectorRand();
+
+    void toggleFlashlight();
+    void adjustFlashlight(float delta);
+    void updateFlashlight(float dt);
+    // Phase 9: the Level 0 ending and the transition hook for later levels.
+    void startEnding(int nextLevel);
+    void drawEnding();
+    bool levelCompleted() const;
+    void writeCompletionMarker();
+    void drawPanel();
+    void drawInventory();
+    void drawInventoryStrip();
+
     void drawTitle();
+    void drawCredits();
     void drawPause();
     void drawSettings();
     void handleGlobalKeys();
@@ -68,11 +103,39 @@ private:
     float nextDripTimer_ = 6.0f;
     unsigned dripCounter_ = 0;
     std::vector<char> noteRead_;
+    int inventory_[4] = {0, 0, 0, 0};
+    bool panelOpen_ = false;
+    bool inventoryOpen_ = false;
+    int inventorySel_ = 0;
+    std::string pickupText_;
+    float pickupFlash_ = 0.0f;
+    bool flashlightOn_ = false;
+    float flashlightBattery_ = 0.65f;   // 0..1
+    float flashlightBrightness_ = 0.85f;
+    unsigned directorRng_ = 1u;
+    float directorClock_ = 0.0f;
+    float directorTimer_ = 45.0f;
+    int directorLast_ = -1, directorPrev_ = -1;
+    float figureTimer_ = 0.0f, figureFade_ = 0.0f;
+    glm::vec3 figurePos_{0.0f};
+    int stutterIndex_ = -1;
+    int stutterSaved_ = 0;
+    float stutterTimer_ = 0.0f;
+    bool horrorEnabled_ = true;
+    std::vector<std::pair<float, int>> directorLog_;   // (time, kind) for the self test
+    float breathTimer_ = 0.0f;
+    int breathSound_ = -1;
+    int pickupSound_ = -1;
+    int switchSound_ = -1;
+    int powerSound_ = -1;
     float elapsed_ = 0.0f;
     Player player_;
     UIRenderer ui_;
 
     State state_ = State::Title;
+    int endingNextLevel_ = 1;
+    float endingTimer_ = 0.0f;
+    int endingStage_ = 0;
     State settingsReturn_ = State::Title;
 
     Target target_ = Target::None;
