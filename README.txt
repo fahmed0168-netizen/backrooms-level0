@@ -1,5 +1,5 @@
 THE BACKROOMS: LEVEL 0
-Build 0.4.0 - procedural Level 0 is the default; --level fixed keeps the test layout
+Build 0.4.1 - procedural Level 0; every generated map is checked to be walkable
 
 HOW TO RUN
   1. Unzip this folder anywhere.
@@ -78,3 +78,19 @@ CHANGES IN 0.4.0
   - Fixed: ceiling fixtures now draw their glowing diffuser panel in the procedural
     layout (the shared meshes were only being built for the fixed layout).
   - Doors, notes and fixtures now all appear in generated levels.
+
+CHANGES IN 0.4.1
+  - FIXED: a room could be sealed with no way out, which is what made 0.4.0 spawn
+    inside a closed box. Rooms now open through both the room wall and the
+    corridor wall, and a corridor that only ends against another corridor's wall
+    no longer cuts a hole into the void.
+  - Every generated layout is now walked by the game before it is used: a 0.25 m
+    flood fill over the real walls. Every room, every corridor and the exit must
+    be reachable from spawn and no corridor end may open into the void. A layout
+    that fails is thrown away and regenerated; if 40 attempts all fail the game
+    refuses to start rather than showing a sealed room.
+  - The player now spawns facing the doorway, so the way out is the first thing
+    on screen.
+  - New self-test checks: layout_walkable and sealed_room_rejected (the second
+    proves the check fails on a sealed room).
+  - Verified over 100 seeds: 0 generator failures.

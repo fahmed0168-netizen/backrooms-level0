@@ -39,6 +39,7 @@ struct Layout {
     std::vector<CorridorRect> corridors;
     std::vector<WallRun> walls;
     std::vector<glm::vec3> fixtures;
+    std::vector<int> roomSide;   // open side per room: 0=-Z 1=+Z 2=-X 3=+X
     std::vector<NavNode> nav;
     glm::vec3 spawn{0.0f};
     float spawnYaw = 0.0f;
@@ -54,6 +55,11 @@ struct Layout {
 // Builds a layout for the given seed. Deterministic: the same seed always
 // produces the same level.
 bool generateLayout(int seed, Layout& out, std::string* reason = nullptr);
+
+bool auditLayout(const Layout& layout, std::string* why = nullptr);
+
+// Test helper: walls around a single room with no openings.
+void addRoomWallsForTest(Layout& layout);
 
 // Human-readable one-line summary for logs and the self test.
 std::string layoutSummary(const Layout& layout);

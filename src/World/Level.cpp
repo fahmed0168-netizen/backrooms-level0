@@ -131,6 +131,12 @@ void Level::buildSharedMeshes() {
         g.addBox({-0.105f, -0.148f, -0.003f}, {0.105f, 0.148f, 0.003f}, 0.3f, false, 0x3F);
         noteMesh_ = g.build();
     }
+    // Exit sign: a lit panel above the exit doorway.
+    {
+        GeometryBuilder g;
+        g.addBox({-0.55f, -0.16f, -0.03f}, {0.55f, 0.16f, 0.03f}, 0.6f, false, 0x3F);
+        exitSignMesh_ = g.build();
+    }
     // Hatch panel.
     {
         GeometryBuilder g;
@@ -315,6 +321,7 @@ void Level::destroy() {
     wallAMesh_.destroy(); wallBMesh_.destroy(); floorMesh_.destroy(); ceilingMesh_.destroy();
     trimMesh_.destroy(); metalMesh_.destroy(); housingMesh_.destroy(); hatchMesh_.destroy();
     doorMesh_.destroy(); doorHandleMesh_.destroy(); diffuserMesh_.destroy(); noteMesh_.destroy();
+    exitSignMesh_.destroy();
 }
 
 void Level::updateDoorCollision(Door& d) {
@@ -409,6 +416,15 @@ void Level::draw(Renderer& renderer, const MaterialLibrary& materials) {
         model = glm::scale(model, glm::vec3(d.width - 0.03f, d.height / 2.15f, 1.0f));
         renderer.submit(doorMesh_, materials.door.material, model);
         renderer.submit(doorHandleMesh_, materials.metal.material, model);
+    }
+
+    if (hasExitMarker_) {
+        glm::mat4 model = glm::translate(glm::mat4(1.0f), exitMarkerPos_);
+        model = glm::rotate(model, exitMarkerYaw_, glm::vec3(0, 1, 0));
+        model = glm::scale(model, glm::vec3(3.0f));
+        static bool once = false;
+        if (!once) { once = true; LOG_INFO("submitting exit sign at %.2f %.2f %.2f", exitMarkerPos_.x, exitMarkerPos_.y, exitMarkerPos_.z); }
+        renderer.submit(exitSignMesh_, materials.sign.material, model);
     }
 
     // Paper and hatch details.
@@ -677,6 +693,28 @@ bool Level::buildProcedural(const MaterialLibrary& materials, int seed) {
             "PANEL 4 KEEPS TRIPPING. DO NOT RESET IT.\n\nWe are not the ones turning the lights off.");
     addNote(layout_.rooms[layout_.exitRoom], "STAFF NOTICE",
             "If you can hear the buzzing stop, stand still and count to ten.");
+
+    // Visible exit marker on the exit room's wall, facing into the room.
+    {
+        const RoomRect& er = layout_.rooms[layout_.exitRoom];
+        exitMarkerPos_ = glm::vec3(er.x0 + 0.16f, 2.42f, (er.z0 + er.z1) * 0.5f);
+        exitMarkerYaw_ = 1.5707963f;
+        hasExitMarker_ = true;
+        LOG_INFO("exit marker at %.2f %.2f %.2f, sign mesh verts %d", exitMarkerPos_.x, exitMarkerPos_.y, exitMarkerPos_.z);
+        Inspectable exitNote;
+        exitNote.position = glm::vec3(er.x0 + 0.16f, 1.5f, (er.z0 + er.z1) * 0.5f + 0.9f);
+        exitNote.normal = glm::vec3(1.0f, 0.0f, 0.0f);
+        exitNote.prompt = "EXAMINE EXIT";
+        exitNote.title = "LEVEL 0 EXIT";
+        exitNote.body =
+            "A service door, propped open a hand's width.\n\n"
+            "The sign above it is the only green thing in the building.\n"
+            "Cold air comes through the gap, and it smells of rain.";
+        exitNote.collisionIndex = (int)collision_.boxes().size();
+        collision_.add({{exitNote.position.x - 0.03f, exitNote.position.y - 0.16f, exitNote.position.z - 0.12f},
+                        {exitNote.position.x + 0.03f, exitNote.position.y + 0.16f, exitNote.position.z + 0.12f}});
+        inspectables_.push_back(exitNote);
+    }
 
     spawnPos_ = layout_.spawn;
     spawnYaw_ = layout_.spawnYaw;

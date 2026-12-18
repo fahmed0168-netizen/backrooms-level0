@@ -689,6 +689,12 @@ void Game::runShotCapture(const std::string& dir) {
         }
         glm::vec3 ep = L.exitPos + glm::vec3(0.0f, 1.63f, 0.0f);
         shotList.push_back({"05-exit-room", ep, 0.6f, 0.0f});
+        {
+            const RoomRect& er = L.rooms[L.exitRoom];
+            glm::vec3 mp(er.x0 + 4.0f, 1.63f, (er.z0 + er.z1) * 0.5f);
+            shotList.push_back({"15-exit-sign-a", mp, -1.5708f, 0.0f});
+            shotList.push_back({"15-exit-sign-b", mp, 1.5708f, 0.0f});
+        }
         if (L.rooms.size() > 2) {
             const RoomRect& r = L.rooms[2];
             glm::vec3 rp((r.x0 + r.x1) * 0.5f, 1.63f, (r.z0 + r.z1) * 0.5f);
@@ -764,6 +770,25 @@ int Game::runSelfTest() {
     std::snprintf(detail, sizeof(detail), "pos=(%.2f,%.2f,%.2f) eye=%.2f grounded=%d", p0.x, p0.y, p0.z,
                   player_.eyePosition().y, player_.grounded() ? 1 : 0);
     check("spawn_on_floor", player_.grounded() && std::fabs(player_.eyePosition().y - 1.63f) < 0.02f, detail);
+
+    if (level_.isProcedural()) {
+        std::string why;
+        bool ok = auditLayout(level_.layout(), &why);
+        std::snprintf(detail, sizeof(detail), "%s", ok ? "every room reachable, no corridor end open to the void" : why.c_str());
+        check("layout_walkable", ok, detail);
+
+        // A sealed room must be rejected: the check has to fail when it should.
+        Layout sealed;
+        sealed.rooms.push_back({0.0f, 0.0f, 6.0f, 6.0f, 3.2f});
+        addRoomWallsForTest(sealed);
+        sealed.spawn = glm::vec3(3.0f, 0.0f, 3.0f);
+        sealed.exitPos = sealed.spawn;
+        sealed.boundsMin = glm::vec2(-1.0f);
+        sealed.boundsMax = glm::vec2(7.0f);
+        std::string why2;
+        bool rejected = !auditLayout(sealed, &why2);
+        check("sealed_room_rejected", rejected, rejected ? "sealed room is caught" : "sealed room was accepted");
+    }
 
     InputState walk; walk.down[KEY_W] = true;
     step(1.5f, walk);

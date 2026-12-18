@@ -36,6 +36,7 @@ public:
     MaterialSet metal;
     MaterialSet hatch;
     MaterialSet paper;
+    MaterialSet sign;
 
 private:
     std::vector<std::unique_ptr<Texture>> owned_;

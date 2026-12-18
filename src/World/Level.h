@@ -92,7 +92,10 @@ private:
 
     GeometryBuilder wallA_, wallB_, floor_, ceiling_, trim_, metal_, hatch_, housings_;
     Mesh wallAMesh_, wallBMesh_, floorMesh_, ceilingMesh_, trimMesh_, metalMesh_, hatchMesh_, housingMesh_;
-    Mesh doorMesh_, doorHandleMesh_, diffuserMesh_, noteMesh_;
+    Mesh doorMesh_, doorHandleMesh_, diffuserMesh_, noteMesh_, exitSignMesh_;
+    glm::vec3 exitMarkerPos_{0.0f};
+    float exitMarkerYaw_ = 0.0f;
+    bool hasExitMarker_ = false;
 
     std::vector<Fixture> fixtures_;
     std::vector<Light> lights_;

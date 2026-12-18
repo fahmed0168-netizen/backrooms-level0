@@ -1,6 +1,7 @@
 #include "Core/Log.h"
 #include "Core/Platform.h"
 #include "Game/Game.h"
+#include "World/Generator.h"
 #include "Game/Settings.h"
 
 #include <cstdio>
@@ -26,6 +27,7 @@ struct Args {
     bool menu = true;
     bool fullscreen = false;
     bool selfTest = false;
+    int auditSeeds = 0;
     std::string levelMode = "proc";
     std::string planPath;
 };
@@ -47,6 +49,7 @@ Args parseArgs(int argc, char** argv) {
         else if (arg == "--selftest") a.selfTest = true;
         else if (arg == "--level") a.levelMode = next("proc");
         else if (arg == "--plan") a.planPath = next("plan.png");
+        else if (arg == "--audit") a.auditSeeds = std::atoi(next("100"));
     }
     return a;
 }
@@ -136,6 +139,25 @@ int runGame(int argc, char** argv) {
         logShutdown();
         delete platform;
         return 1;
+    }
+
+    if (args.auditSeeds > 0) {
+        int bad = 0, reseeds = 0, rooms = 0;
+        for (int i = 0; i < args.auditSeeds; i++) {
+            int seed = 1000 + i * 37;
+            Layout L;
+            std::string why;
+            if (!generateLayout(seed, L, &why)) {
+                bad++;
+                LOG_WARN("AUDIT seed %d: generator failed (%s)", seed, why.c_str());
+                continue;
+            }
+            rooms += (int)L.rooms.size();
+            if (L.seed != seed) reseeds++;
+        }
+        LOG_INFO("AUDIT %d seeds: %d generator failures, %d reseeded, %.1f rooms on average", args.auditSeeds, bad,
+                 reseeds, args.auditSeeds ? (float)rooms / (float)args.auditSeeds : 0.0f);
+        return bad == 0 ? 0 : 1;
     }
 
     if (args.selfTest) {

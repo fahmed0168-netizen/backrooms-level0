@@ -333,6 +333,7 @@ bool MaterialLibrary::build(int S, int qualityPreset) {
     Surface metalS = makePaint(S / 2, 8008, 0.315f, 0.310f, 0.295f, 0.48f, 0.45f);
     Surface hatchS = makePaint(S / 2, 9009, 0.255f, 0.255f, 0.245f, 0.62f, 0.35f);
     Surface paperS = makePaint(S / 4, 10010, 0.870f, 0.860f, 0.815f, 0.88f, 0.10f);
+    Surface signS = makePaint(S / 4, 11011, 0.36f, 0.85f, 0.46f, 0.45f, 0.05f);
 
     ok &= buildSet(wallpaperA, wallA, 1.8f, glm::vec2(1.0f), glm::vec3(1.0f), 0.0f);
     ok &= buildSet(wallpaperB, wallB, 1.8f, glm::vec2(1.0f), glm::vec3(1.0f), 0.0f);
@@ -344,6 +345,7 @@ bool MaterialLibrary::build(int S, int qualityPreset) {
     ok &= buildSet(metal, metalS, 0.8f, glm::vec2(1.0f), glm::vec3(1.0f), 0.0f);
     ok &= buildSet(hatch, hatchS, 0.8f, glm::vec2(1.0f), glm::vec3(1.0f), 0.0f);
     ok &= buildSet(paper, paperS, 0.5f, glm::vec2(1.0f), glm::vec3(1.0f), 0.0f);
+    ok &= buildSet(sign, signS, 0.5f, glm::vec2(1.0f), glm::vec3(1.0f), 1.25f);
 
     if (!ok) LOG_ERROR("material library: one or more textures failed to upload");
     else LOG_INFO("material library ready (%d px sources)", S);
@@ -361,4 +363,5 @@ void MaterialLibrary::destroy() {
     metal.albedo.destroy(); metal.normal.destroy(); metal.roughness.destroy();
     hatch.albedo.destroy(); hatch.normal.destroy(); hatch.roughness.destroy();
     paper.albedo.destroy(); paper.normal.destroy(); paper.roughness.destroy();
+    sign.albedo.destroy(); sign.normal.destroy(); sign.roughness.destroy();
 }
