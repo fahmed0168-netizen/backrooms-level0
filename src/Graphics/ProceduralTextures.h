@@ -28,6 +28,7 @@ public:
 
     MaterialSet wallpaperA;
     MaterialSet wallpaperB;
+    MaterialSet wallpaperC;
     MaterialSet carpet;
     MaterialSet ceiling;
     MaterialSet trim;

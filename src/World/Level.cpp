@@ -385,6 +385,7 @@ void Level::draw(Renderer& renderer, const MaterialLibrary& materials) {
             renderer.submit(tile.meshCeiling, materials.ceiling.material, identity);
             renderer.submit(tile.meshWallA, materials.wallpaperA.material, identity);
             renderer.submit(tile.meshWallB, materials.wallpaperB.material, identity);
+            renderer.submit(tile.meshWallC, materials.wallpaperC.material, identity);
             renderer.submit(tile.meshTrim, materials.trim.material, identity);
         }
     } else {
@@ -499,7 +500,18 @@ void Level::buildTileGeometry(TileChunk& tile) {
         tile.ceiling.addCeiling(x0, z0, x1, z1, ceilingH_ + 0.002f, 0.6f, false);
     }
 
-    int variant = 0;
+    // Each wall run picks a wallpaper variant from its own position, so
+    // neighbouring walls never look like the same repeated texture.
+    auto variantFor = [](const WallRun& w, float a) {
+        uint32_t h = (uint32_t)(int)(w.fixed * 16.0f) * 73856093u ^ (uint32_t)(int)(a * 16.0f) * 19349663u;
+        return (int)((h >> 5) % 3u);
+    };
+    auto builderFor = [&](const WallRun& w, float a) -> GeometryBuilder& {
+        int v = variantFor(w, a);
+        if (v == 1) return tile.wallB;
+        if (v == 2) return tile.wallC;
+        return tile.wallA;
+    };
     for (const WallRun& w : layout_.walls) {
         std::vector<Span> solid, lintels;
         splitWall(w, solid, lintels);
@@ -508,14 +520,14 @@ void Level::buildTileGeometry(TileChunk& tile) {
             for (Span s : solid) {
                 clipSpan(s, cx0, cx1);
                 if (s.b - s.a < 0.02f) continue;
-                GeometryBuilder& g = (variant++ % 2) ? tile.wallB : tile.wallA;
+                GeometryBuilder& g = builderFor(w, s.a);
                 g.addWallX(s.a, s.b, w.fixed, 0.0f, w.height, kWallThickness, 2.4f, false);
                 tile.trim.addBox({s.a, 0.0f, w.fixed - t - 0.02f}, {s.b, 0.11f, w.fixed + t + 0.02f}, 0.5f, false, 0x3F);
             }
             for (Span s : lintels) {
                 clipSpan(s, cx0, cx1);
                 if (s.b - s.a < 0.02f) continue;
-                GeometryBuilder& g = (variant++ % 2) ? tile.wallB : tile.wallA;
+                GeometryBuilder& g = builderFor(w, s.a);
                 g.addWallX(s.a, s.b, w.fixed, 2.2f, w.height, kWallThickness, 2.4f, false);
             }
         } else {
@@ -523,14 +535,14 @@ void Level::buildTileGeometry(TileChunk& tile) {
             for (Span s : solid) {
                 clipSpan(s, cz0, cz1);
                 if (s.b - s.a < 0.02f) continue;
-                GeometryBuilder& g = (variant++ % 2) ? tile.wallB : tile.wallA;
+                GeometryBuilder& g = builderFor(w, s.a);
                 g.addWallZ(s.a, s.b, w.fixed, 0.0f, w.height, kWallThickness, 2.4f, false);
                 tile.trim.addBox({w.fixed - t - 0.02f, 0.0f, s.a}, {w.fixed + t + 0.02f, 0.11f, s.b}, 0.5f, false, 0x3F);
             }
             for (Span s : lintels) {
                 clipSpan(s, cz0, cz1);
                 if (s.b - s.a < 0.02f) continue;
-                GeometryBuilder& g = (variant++ % 2) ? tile.wallB : tile.wallA;
+                GeometryBuilder& g = builderFor(w, s.a);
                 g.addWallZ(s.a, s.b, w.fixed, 2.2f, w.height, kWallThickness, 2.4f, false);
             }
         }
@@ -538,11 +550,13 @@ void Level::buildTileGeometry(TileChunk& tile) {
 
     tile.meshWallA.destroy();
     tile.meshWallB.destroy();
+    tile.meshWallC.destroy();
     tile.meshFloor.destroy();
     tile.meshCeiling.destroy();
     tile.meshTrim.destroy();
     tile.meshWallA = tile.wallA.build();
     tile.meshWallB = tile.wallB.build();
+    tile.meshWallC = tile.wallC.build();
     tile.meshFloor = tile.floor.build();
     tile.meshCeiling = tile.ceiling.build();
     tile.meshTrim = tile.trim.build();
@@ -559,6 +573,7 @@ void Level::streamTiles(const glm::vec3& playerPos, bool buildAll) {
         } else if (tile.built && !buildAll && dist > unloadRadius_) {
             tile.meshWallA.destroy();
             tile.meshWallB.destroy();
+            tile.meshWallC.destroy();
             tile.meshFloor.destroy();
             tile.meshCeiling.destroy();
             tile.meshTrim.destroy();

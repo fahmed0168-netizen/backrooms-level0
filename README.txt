@@ -1,5 +1,5 @@
 THE BACKROOMS: LEVEL 0
-Build 0.4.2 - procedural Level 0; every generated map is checked to be walkable
+Build 0.5.0 - procedural Level 0; every generated map is checked to be walkable
 
 HOW TO RUN
   1. Unzip this folder anywhere.
@@ -100,3 +100,12 @@ CHANGES IN 0.4.2
     Examining it gives a short description of the way out.
   - Fixed the dark slab that was drawn next to the sign: the exit marker was
     drawn with the hatch panel mesh.
+
+CHANGES IN 0.5.0 (phase 4, materials)
+  - Three wallpaper variants, picked per wall run from the wall's own position,
+    so neighbouring walls no longer share one repeated texture. Each variant has
+    its own roll tone, seam and stain pattern.
+  - Existing surface detail kept and now visible on more surfaces: paper fibre
+    and embossed stripes, grime creeping up from the carpet, water marks, carpet
+    pile with clumping and stains, ceiling panel grooves, edge grime, discolour-
+    ation and water rings.

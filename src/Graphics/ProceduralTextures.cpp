@@ -325,6 +325,7 @@ bool MaterialLibrary::build(int S, int qualityPreset) {
 
     Surface wallA = makeWallpaper(S, 1001, 0.000f);
     Surface wallB = makeWallpaper(S, 2002, 0.014f);
+    Surface wallC = makeWallpaper(S, 3403, -0.016f);
     Surface carpetS = makeCarpet(S, 3003);
     Surface ceilingS = makeCeiling(S, 4004);
     Surface trimS = makePaint(S / 2, 5005, 0.295f, 0.275f, 0.205f, 0.72f, 0.30f);
@@ -337,6 +338,7 @@ bool MaterialLibrary::build(int S, int qualityPreset) {
 
     ok &= buildSet(wallpaperA, wallA, 1.8f, glm::vec2(1.0f), glm::vec3(1.0f), 0.0f);
     ok &= buildSet(wallpaperB, wallB, 1.8f, glm::vec2(1.0f), glm::vec3(1.0f), 0.0f);
+    ok &= buildSet(wallpaperC, wallC, 1.8f, glm::vec2(1.0f), glm::vec3(1.0f), 0.0f);
     ok &= buildSet(carpet, carpetS, 1.8f, glm::vec2(1.0f), glm::vec3(1.0f), 0.0f);
     ok &= buildSet(ceiling, ceilingS, 0.9f, glm::vec2(1.0f), glm::vec3(1.0f), 0.0f);
     ok &= buildSet(trim, trimS, 0.8f, glm::vec2(1.0f), glm::vec3(1.0f), 0.0f);
@@ -355,6 +357,7 @@ bool MaterialLibrary::build(int S, int qualityPreset) {
 void MaterialLibrary::destroy() {
     wallpaperA.albedo.destroy(); wallpaperA.normal.destroy(); wallpaperA.roughness.destroy();
     wallpaperB.albedo.destroy(); wallpaperB.normal.destroy(); wallpaperB.roughness.destroy();
+    wallpaperC.albedo.destroy(); wallpaperC.normal.destroy(); wallpaperC.roughness.destroy();
     carpet.albedo.destroy(); carpet.normal.destroy(); carpet.roughness.destroy();
     ceiling.albedo.destroy(); ceiling.normal.destroy(); ceiling.roughness.destroy();
     trim.albedo.destroy(); trim.normal.destroy(); trim.roughness.destroy();

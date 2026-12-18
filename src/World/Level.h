@@ -74,8 +74,8 @@ private:
         int ix = 0, iz = 0;
         float centerX = 0.0f, centerZ = 0.0f;
         bool built = false;
-        GeometryBuilder wallA, wallB, floor, ceiling, trim;
-        Mesh meshWallA, meshWallB, meshFloor, meshCeiling, meshTrim;
+        GeometryBuilder wallA, wallB, wallC, floor, ceiling, trim;
+        Mesh meshWallA, meshWallB, meshWallC, meshFloor, meshCeiling, meshTrim;
     };
     void buildSharedMeshes();   // door leaf, diffuser panel, note, hatch
     void buildTileGeometry(TileChunk& tile);
