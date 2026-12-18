@@ -60,6 +60,14 @@ bool Game::init(Platform* platform, const GameOptions& options) {
                 if (id >= 0) stepSounds_.push_back(id);
             }
             LOG_INFO("audio: %d footsteps loaded", (int)stepSounds_.size());
+            int roomTone = audio_.load("audio/ambience_roomtone.wav");
+            if (roomTone < 0) roomTone = audio_.load("../assets/audio/ambience_roomtone.wav");
+            if (roomTone < 0) roomTone = audio_.load(std::string(BACKROOMS_ASSET_DIR) + "/audio/ambience_roomtone.wav");
+            if (roomTone >= 0) audio_.startLoop(roomTone, 0.16f);
+            doorSound_ = audio_.load("audio/door_creak.wav");
+            if (doorSound_ < 0) doorSound_ = audio_.load(std::string(BACKROOMS_ASSET_DIR) + "/audio/door_creak.wav");
+            dripSound_ = audio_.load("audio/water_drip.wav");
+            if (dripSound_ < 0) dripSound_ = audio_.load(std::string(BACKROOMS_ASSET_DIR) + "/audio/water_drip.wav");
             player_.onFootstep = [this](float speed01, bool crouched) {
                 if (stepSounds_.empty()) return;
                 int pick = (int)(footstepCursor_++ % stepSounds_.size());
@@ -117,6 +125,7 @@ void Game::shutdown() {
 
 void Game::startNewGame() {
     audio_.setListener(player_.eyePosition(), player_.flatForward(), glm::vec3(0, 1, 0));
+    audio_.setListener(player_.eyePosition(), player_.flatForward(), glm::vec3(0, 1, 0));
     level_.doors()[0].open = false;
     level_.doors()[0].targetAngle = level_.doors()[0].baseAngle;
     player_.spawn(level_.spawnPosition(), level_.spawnYaw());
@@ -170,6 +179,8 @@ void Game::handleGlobalKeys() {
             if (!d.locked) {
                 d.open = !d.open;
                 d.targetAngle = d.baseAngle + (d.open ? d.openSign * glm::radians(100.0f) : 0.0f);
+                if (doorSound_ >= 0)
+                    audio_.playAt(doorSound_, d.hinge + glm::vec3(0.0f, 1.0f, 0.0f), 0.45f, 1.0f, false);
             }
         } else if (target_ == Target::Inspect && targetIndex_ >= 0) {
             Inspectable& ins = level_.inspectables()[targetIndex_];
@@ -185,6 +196,16 @@ void Game::handleGlobalKeys() {
 }
 
 void Game::updateSimulation(float dt) {
+    if (state_ == State::Playing && dripSound_ >= 0) {
+        nextDripTimer_ -= dt;
+        if (nextDripTimer_ <= 0.0f) {
+            nextDripTimer_ = 7.0f + 9.0f * (float)(dripCounter_++ % 5) / 4.0f;
+            float a = (float)((dripCounter_ * 37) % 360) * 0.0174533f;
+            glm::vec3 p = player_.position() + glm::vec3(std::cos(a), 0.0f, std::sin(a)) * (6.0f + 6.0f * (float)(dripCounter_ % 3));
+            audio_.playAt(dripSound_, p, 0.22f, 0.95f + 0.1f * (float)(dripCounter_ % 3), false);
+        }
+    }
+
     const InputState& in = platform_->input();
     bool inputEnabled = (state_ == State::Playing) && !reading_;
     player_.step(dt, in, level_.collision(), inputEnabled);

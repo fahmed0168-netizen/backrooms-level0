@@ -236,6 +236,27 @@ void Audio::setListener(const glm::vec3& position, const glm::vec3& forward, con
     api.alListenerfv(AL_ORIENTATION, orientation);
 }
 
+bool Audio::startLoop(int sound, float gain) {
+    if (!ok_ || sound < 0 || sound >= (int)buffers_.size() || sources_.empty()) return false;
+    if (loopSource_ == 0) {
+        api.alGenSources(1, &loopSource_);
+        if (loopSource_ == 0) return false;
+    }
+    api.alSourcei(loopSource_, AL_BUFFER, (int)buffers_[(size_t)sound].id);
+    api.alSourcei(loopSource_, AL_LOOPING, 1);
+    api.alSourcei(loopSource_, AL_SOURCE_RELATIVE, 1);
+    api.alSource3f(loopSource_, AL_POSITION, 0.0f, 0.0f, 0.0f);
+    api.alSourcef(loopSource_, AL_GAIN, gain);
+    api.alSourcePlay(loopSource_);
+    loopOn_ = true;
+    return true;
+}
+
+void Audio::setLoopGain(float gain) {
+    if (!ok_ || !loopOn_) return;
+    api.alSourcef(loopSource_, AL_GAIN, gain);
+}
+
 void Audio::stopAll() {
     if (!ok_) return;
     for (unsigned int s : sources_) api.alSourcei(s, AL_BUFFER, 0);

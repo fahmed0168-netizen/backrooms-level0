@@ -57,6 +57,10 @@ private:
     std::vector<int> stepSounds_;
     std::string audioDir_;
     unsigned footstepCursor_ = 0;
+    int doorSound_ = -1;
+    int dripSound_ = -1;
+    float nextDripTimer_ = 6.0f;
+    unsigned dripCounter_ = 0;
     Player player_;
     UIRenderer ui_;
 

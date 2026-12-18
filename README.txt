@@ -122,3 +122,10 @@ CHANGES IN 0.5.2 (phase 4, continued)
   - Three carpet variants and two ceiling variants, picked per 24 m tile from
     the tile's position, so the floor and the ceiling tiles change character as
     you move through the level instead of repeating one image everywhere.
+
+CHANGES IN 0.6.1 (phase 6, audio continued)
+  - Room tone: a 40 s CC0 ambience loop plays quietly under everything.
+  - Doors: opening or closing one plays a recorded creak at the door's position.
+  - Distant water drips at irregular intervals, placed around the player so they
+    come from somewhere in the level rather than from the speakers.
+  - All recordings are real; credits and licences in audio/CREDITS.txt.

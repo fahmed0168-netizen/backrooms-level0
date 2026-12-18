@@ -22,6 +22,10 @@ public:
     void setListener(const glm::vec3& position, const glm::vec3& forward, const glm::vec3& up);
     void stopAll();
 
+    // A single looping bed (room tone). Returns false when audio is unavailable.
+    bool startLoop(int sound, float gain);
+    void setLoopGain(float gain);
+
     // For the self test: how many sounds loaded and how many played so far.
     int loadedCount() const { return (int)buffers_.size(); }
     int playCount() const { return plays_; }
@@ -40,6 +44,8 @@ private:
     std::vector<unsigned int> sources_;
     size_t nextSource_ = 0;
     int plays_ = 0;
+    unsigned int loopSource_ = 0;
+    bool loopOn_ = false;
 };
 
 // Parses a wav header without needing an audio device; used by the self test.

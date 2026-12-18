@@ -15,6 +15,27 @@ step_cloth1.wav .. step_cloth4.wav, step_lth1.wav .. step_lth4.wav
            footsteps/step_lth1.ogg .. step_lth4.ogg
   License: CC0 1.0 (public domain dedication)
 
+ambience_roomtone.wav
+  Source:  "Loopable Dungeon Ambience" (OpenGameArt)
+  Page:    https://opengameart.org/content/loopable-dungeon-ambience
+  File:    dungeon_ambient_1_0.ogg
+  License: CC0 1.0 (public domain dedication)
+  Edited:  first 40 s, mono 22050 Hz, used as a seamless room-tone loop
+
+door_creak.wav
+  Source:  "Creaky Light Wooden Door" (OpenGameArt)
+  Page:    https://opengameart.org/content/creaky-light-wooden-door
+  File:    creakylightwoodendoor.wav
+  License: CC-BY 3.0 (author credit on the page)
+  Edited:  first 3 s, mono 22050 Hz
+
+water_drip.wav
+  Source:  "Dripping Water" (OpenGameArt)
+  Page:    https://opengameart.org/content/dripping-water
+  File:    Dripping Water.wav
+  License: CC-BY 3.0 (author credit on the page)
+  Edited:  first 4 s, mono 22050 Hz
+
 Processing: converted to 16-bit mono 22050 Hz WAV with ffmpeg. No other edits.
 
 Runtime library
