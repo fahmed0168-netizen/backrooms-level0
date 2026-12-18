@@ -1,5 +1,5 @@
 THE BACKROOMS: LEVEL 0
-Build 1.0.0
+Build 1.0.1
 
 HOW TO RUN
   1. Unzip this folder anywhere. Keep the files together.
@@ -37,6 +37,15 @@ HOW TO PLAY
   before the main will stay up. Everything else you find - batteries, notes,
   the flashlight - is there for a reason.
   The green sign is the exit. It is not always close.
+
+SETTINGS - CONTROLS AND AUDIO
+  Settings has three tabs. CONTROLS: click a binding, press the key you want,
+  Esc cancels, and RESET TO DEFAULTS puts everything back. Two actions can
+  never share a key - if the key is taken, the game tells you which action has
+  it and keeps waiting. Bindings are saved and reloaded with the rest of your
+  settings.
+  AUDIO: master volume plus separate ambient (room tone, fixture buzz),
+  effects (doors, pickups, drips) and footsteps sliders.
 
 WHAT IS IN THIS BUILD
   - Native C++17 engine: OpenGL 3.3 core renderer, GLFW, GLM, OpenAL Soft,

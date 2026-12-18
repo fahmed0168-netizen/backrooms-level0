@@ -3,6 +3,29 @@
 #include <cstring>
 #include <string>
 
+// Rebindable actions. The rest of the game keeps reading the canonical key for
+// each action, so a binding is just a redirect applied once per frame.
+enum BindingAction {
+    BIND_FORWARD = 0, BIND_BACK, BIND_LEFT, BIND_RIGHT, BIND_SPRINT, BIND_CROUCH,
+    BIND_SLOW, BIND_INTERACT, BIND_FLASHLIGHT, BIND_INVENTORY, BIND_PAUSE, BIND_COUNT
+};
+
+inline const char* bindingKeyName(int action) {
+    static const char* names[BIND_COUNT] = {"bind_forward", "bind_back",   "bind_left",
+                                            "bind_right",   "bind_sprint", "bind_crouch",
+                                            "bind_slow",    "bind_interact", "bind_flashlight",
+                                            "bind_inventory", "bind_pause"};
+    return (action >= 0 && action < BIND_COUNT) ? names[action] : "bind_unknown";
+}
+
+inline const char* bindingLabel(int action) {
+    static const char* labels[BIND_COUNT] = {"MOVE FORWARD", "MOVE BACK", "STRAFE LEFT",
+                                             "STRAFE RIGHT", "SPRINT",      "CROUCH",
+                                             "SLOW WALK",    "INTERACT",    "FLASHLIGHT",
+                                             "INVENTORY",    "PAUSE"};
+    return (action >= 0 && action < BIND_COUNT) ? labels[action] : "?";
+}
+
 struct Settings {
     int width = 1280;
     int height = 720;
@@ -14,7 +37,24 @@ struct Settings {
     float fov = 74.0f;
     bool invertY = false;
     float masterVolume = 0.8f;
+    float ambientVolume = 0.8f;
+    float effectsVolume = 0.85f;
+    float footstepsVolume = 0.9f;
     bool showDebug = false;
+    // GLFW key codes, one per BindingAction. These are the defaults: WASD,
+    // shift, ctrl, alt, E, F, tab, esc.
+    int bind[BIND_COUNT] = {87, 83, 65, 68, 340, 341, 342, 69, 70, 258, 256};
+
+    void resetBindings() {
+        const int defaults[BIND_COUNT] = {87, 83, 65, 68, 340, 341, 342, 69, 70, 258, 256};
+        for (int i = 0; i < BIND_COUNT; i++) bind[i] = defaults[i];
+    }
+    // Which other action already owns this key, or -1 when it is free.
+    int bindingConflict(int action, int key) const {
+        for (int i = 0; i < BIND_COUNT; i++)
+            if (i != action && bind[i] == key) return i;
+        return -1;
+    }
 
     int textureSize() const { return preset == 0 ? 256 : (preset == 1 ? 512 : 1024); }
     // Presets change real work per frame, not just a label: LOW renders at a
@@ -34,8 +74,11 @@ struct Settings {
         std::fprintf(f, "# THE BACKROOMS: LEVEL 0 - settings\n");
         std::fprintf(f, "width=%d\nheight=%d\nfullscreen=%d\nvsync=%d\npreset=%d\n",
                      width, height, fullscreen ? 1 : 0, vsync ? 1 : 0, preset);
-        std::fprintf(f, "render_scale=%.3f\nsensitivity=%.2f\nfov=%.1f\ninvert_y=%d\nmaster_volume=%.2f\n",
-                     renderScale, sensitivity, fov, invertY ? 1 : 0, masterVolume);
+        std::fprintf(f, "render_scale=%.3f\nsensitivity=%.2f\nfov=%.1f\ninvert_y=%d\n",
+                     renderScale, sensitivity, fov, invertY ? 1 : 0);
+        std::fprintf(f, "master_volume=%.2f\nambient_volume=%.2f\neffects_volume=%.2f\nfootsteps_volume=%.2f\n",
+                     masterVolume, ambientVolume, effectsVolume, footstepsVolume);
+        for (int i = 0; i < BIND_COUNT; i++) std::fprintf(f, "%s=%d\n", bindingKeyName(i), bind[i]);
         std::fclose(f);
     }
 
@@ -57,6 +100,13 @@ struct Settings {
             else if (!std::strcmp(key, "fov")) fov = value;
             else if (!std::strcmp(key, "invert_y")) invertY = value > 0.5f;
             else if (!std::strcmp(key, "master_volume")) masterVolume = value;
+            else if (!std::strcmp(key, "ambient_volume")) ambientVolume = value;
+            else if (!std::strcmp(key, "effects_volume")) effectsVolume = value;
+            else if (!std::strcmp(key, "footsteps_volume")) footstepsVolume = value;
+            else {
+                for (int i = 0; i < BIND_COUNT; i++)
+                    if (!std::strcmp(key, bindingKeyName(i))) bind[i] = (int)value;
+            }
         }
         std::fclose(f);
     }

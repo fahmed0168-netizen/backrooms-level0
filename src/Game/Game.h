@@ -65,6 +65,14 @@ private:
     bool fireDirectorEvent(int kind);
     unsigned nextDirectorRand();
 
+    // Phase 10: rebindable controls. The frame input is the raw input with the
+    // player's bindings applied, so the rest of the game keeps reading the
+    // canonical keys.
+    InputState mapInput(const InputState& raw) const;
+    void beginRebind(int action);
+    void captureRebindKey();
+    std::string keyLabel(int key) const;
+
     void toggleFlashlight();
     void adjustFlashlight(float delta);
     void updateFlashlight(float dt);
@@ -81,6 +89,10 @@ private:
     void drawCredits();
     void drawPause();
     void drawSettings();
+    float sfxGain() const { return settings_.masterVolume * settings_.effectsVolume; }
+    float ambGain() const { return settings_.masterVolume * settings_.ambientVolume; }
+    float stepGain() const { return settings_.masterVolume * settings_.footstepsVolume; }
+    int settingsTab_ = 0;
     void handleGlobalKeys();
     void startNewGame();
     void applySettings(bool reloadTextures);
@@ -131,6 +143,11 @@ private:
     float elapsed_ = 0.0f;
     Player player_;
     UIRenderer ui_;
+
+    InputState frameInput_;
+    int rebindAction_ = -1;      // >= 0 while waiting for a key press
+    std::string rebindMessage_;
+    float rebindMessageTimer_ = 0.0f;
 
     State state_ = State::Title;
     int endingNextLevel_ = 1;

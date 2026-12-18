@@ -25,7 +25,7 @@ const glm::vec4 kPanel(0.035f, 0.033f, 0.028f, 0.88f);
 const char* kResolutionLabels[] = {"1280 x 720", "800 x 600", "1024 x 768", "1600 x 900", "1920 x 1080"};
 const int kResolutions[][2] = {{1280, 720}, {800, 600}, {1024, 768}, {1600, 900}, {1920, 1080}};
 constexpr int kResolutionCount = 5;
-constexpr const char* kBuildVersion = "1.0.0";
+constexpr const char* kBuildVersion = "1.0.1";
 } // namespace
 
 bool Game::init(Platform* platform, const GameOptions& options) {
@@ -79,7 +79,7 @@ bool Game::init(Platform* platform, const GameOptions& options) {
             int roomTone = audio_.load("audio/ambience_roomtone.wav");
             if (roomTone < 0) roomTone = audio_.load("../assets/audio/ambience_roomtone.wav");
             if (roomTone < 0) roomTone = audio_.load(std::string(BACKROOMS_ASSET_DIR) + "/audio/ambience_roomtone.wav");
-            if (roomTone >= 0) audio_.startLoop(roomTone, 0.16f);
+            if (roomTone >= 0) audio_.startLoop(roomTone, 0.16f * ambGain());
             doorSound_ = audio_.load("audio/door_creak.wav");
             if (doorSound_ < 0) doorSound_ = audio_.load(std::string(BACKROOMS_ASSET_DIR) + "/audio/door_creak.wav");
             buzzSound_ = audio_.load("audio/light_buzz.wav");
@@ -104,7 +104,7 @@ bool Game::init(Platform* platform, const GameOptions& options) {
                 int pick = (int)(footstepCursor_++ % set.size());
                 float gain = (crouched ? 0.16f : 0.30f) * (0.55f + 0.45f * speed01);
                 float pitch = (hard ? 0.98f : 0.92f) + 0.16f * (float)(footstepCursor_ % 7) / 7.0f;
-                audio_.playAt(set[(size_t)pick], glm::vec3(0.0f), gain, pitch, true);
+                audio_.playAt(set[(size_t)pick], glm::vec3(0.0f), gain * stepGain(), pitch, true);
             };
         }
     }
@@ -358,6 +358,7 @@ void Game::applySettings(bool reloadTextures) {
     platform_->applyVideoMode(settings_.width, settings_.height, settings_.fullscreen, settings_.vsync);
     renderer_.resize(platform_->width(), platform_->height(), settings_.renderScale);
     level_.setStreamRadius(settings_.streamRadius());
+    audio_.setLoopGain(0.16f * ambGain());
     PlayerConfig& pc = player_.config();
     pc.mouseSensitivity = settings_.mouseRadiansPerPixel();
     pc.fov = settings_.fov;
@@ -372,7 +373,7 @@ void Game::applySettings(bool reloadTextures) {
 }
 
 void Game::handleGlobalKeys() {
-    const InputState& in = platform_->input();
+    const InputState& in = frameInput_;
     if (state_ == State::Playing && in.keyPressed(KEY_F5)) {
         if (saveGame(savePath())) LOG_INFO("save: written to %s", savePath().c_str());
     }
@@ -425,7 +426,7 @@ void Game::handleGlobalKeys() {
                 d.open = !d.open;
                 d.targetAngle = d.baseAngle + (d.open ? d.openSign * glm::radians(100.0f) : 0.0f);
                 if (doorSound_ >= 0)
-                    audio_.playAt(doorSound_, d.hinge + glm::vec3(0.0f, 1.0f, 0.0f), 0.45f, 1.0f, false);
+                    audio_.playAt(doorSound_, d.hinge + glm::vec3(0.0f, 1.0f, 0.0f), 0.45f * sfxGain(), 1.0f, false);
             }
         } else if (target_ == Target::Inspect && targetIndex_ >= 0) {
             Inspectable& ins = level_.inspectables()[targetIndex_];
@@ -440,14 +441,14 @@ void Game::handleGlobalKeys() {
                     consumeItem(ins.requiresItem);
                     ins.locked = false;
                     if (switchSound_ >= 0)
-                        audio_.playAt(switchSound_, ins.position + glm::vec3(0.0f, 1.0f, 0.0f), 0.6f, 1.0f, false);
+                        audio_.playAt(switchSound_, ins.position + glm::vec3(0.0f, 1.0f, 0.0f), 0.6f * sfxGain(), 1.0f, false);
                     if (ins.grantsItem >= 0 && !ins.granted) {
                         ins.granted = true;
                         addItem(ins.grantsItem);
                         pickupText_ = "CERAMIC FUSE";
                         pickupFlash_ = 2.8f;
                         if (pickupSound_ >= 0)
-                            audio_.playAt(pickupSound_, ins.position + glm::vec3(0.0f, 1.0f, 0.0f), 0.5f, 1.0f, false);
+                            audio_.playAt(pickupSound_, ins.position + glm::vec3(0.0f, 1.0f, 0.0f), 0.5f * sfxGain(), 1.0f, false);
                     }
                 }
                 showReading(ins.title, ins.body);
@@ -477,7 +478,7 @@ void Game::updateSimulation(float dt) {
         }
         float dist = std::sqrt(best);
         float gain = dist < 14.0f ? 0.30f * (1.0f - dist / 14.0f) : 0.0f;
-        audio_.setBuzz(bestPos, gain);
+        audio_.setBuzz(bestPos, gain * ambGain());
     }
 
     if (state_ == State::Playing && dripSound_ >= 0) {
@@ -486,11 +487,11 @@ void Game::updateSimulation(float dt) {
             nextDripTimer_ = 7.0f + 9.0f * (float)(dripCounter_++ % 5) / 4.0f;
             float a = (float)((dripCounter_ * 37) % 360) * 0.0174533f;
             glm::vec3 p = player_.position() + glm::vec3(std::cos(a), 0.0f, std::sin(a)) * (6.0f + 6.0f * (float)(dripCounter_ % 3));
-            audio_.playAt(dripSound_, p, 0.22f, 0.95f + 0.1f * (float)(dripCounter_ % 3), false);
+            audio_.playAt(dripSound_, p, 0.22f * sfxGain(), 0.95f + 0.1f * (float)(dripCounter_ % 3), false);
         }
     }
 
-    const InputState& in = platform_->input();
+    const InputState& in = frameInput_;
     bool inputEnabled = (state_ == State::Playing) && !overlayOpen();
     player_.step(dt, in, level_.collision(), inputEnabled);
     // Safety net: if anything ever pushes the player out of the world, put them
@@ -512,7 +513,7 @@ void Game::updateSimulation(float dt) {
         float st = player_.stamina01();
         if (st < 0.55f) {
             float gain = 0.12f + 0.42f * (1.0f - st / 0.55f);
-            audio_.playAt(breathSound_, player_.eyePosition(), gain, 0.94f + 0.12f * (1.0f - st), true);
+            audio_.playAt(breathSound_, player_.eyePosition(), gain * stepGain(), 0.94f + 0.12f * (1.0f - st), true);
             breathTimer_ = 2.6f + 1.6f * (st / 0.55f);
         }
     }
@@ -585,7 +586,7 @@ void Game::pickUpNearby() {
         addItem((int)it.kind);
         pickupText_ = it.name;
         pickupFlash_ = 2.8f;
-        if (pickupSound_ >= 0) audio_.playAt(pickupSound_, it.position, 0.55f, 1.0f, false);
+        if (pickupSound_ >= 0) audio_.playAt(pickupSound_, it.position, 0.55f * sfxGain(), 1.0f, false);
         LOG_INFO("picked up %s (now %d)", it.name.c_str(), itemCount((int)it.kind));
     }
 }
@@ -603,7 +604,7 @@ void Game::usePanel() {
         }
         p.coverOpen = true;
         if (switchSound_ >= 0)
-            audio_.playAt(switchSound_, p.position + glm::vec3(0.0f, 1.4f, 0.0f), 0.5f, 1.0f, false);
+            audio_.playAt(switchSound_, p.position + glm::vec3(0.0f, 1.4f, 0.0f), 0.5f * sfxGain(), 1.0f, false);
         showReading("MAIN PANEL",
                     "The cover comes off with two screws.\n\n"
                     "Four breakers inside, all of them down. The fuse carrier is empty.\n\n"
@@ -622,7 +623,7 @@ bool Game::installFuse() {
     if (!consumeItem((int)ItemKind::Fuse)) return false;
     p.hasFuse = true;
     if (switchSound_ >= 0)
-        audio_.playAt(switchSound_, p.position + glm::vec3(0.0f, 1.3f, 0.0f), 0.5f, 0.9f, false);
+        audio_.playAt(switchSound_, p.position + glm::vec3(0.0f, 1.3f, 0.0f), 0.5f * sfxGain(), 0.9f, false);
     LOG_INFO("panel: fuse fitted");
     return true;
 }
@@ -635,7 +636,7 @@ void Game::toggleBreaker(int circuit) {
     p.mask ^= (1 << circuit);
     p.tripped = false;
     if (switchSound_ >= 0)
-        audio_.playAt(switchSound_, p.position + glm::vec3(0.0f, 1.3f, 0.0f), 0.35f, 1.1f, false);
+        audio_.playAt(switchSound_, p.position + glm::vec3(0.0f, 1.3f, 0.0f), 0.35f * sfxGain(), 1.1f, false);
 }
 
 void Game::throwMainLever() {
@@ -645,11 +646,11 @@ void Game::throwMainLever() {
     level_.throwMain();
     if (p.powered && !wasPowered) {
         if (powerSound_ >= 0)
-            audio_.playAt(powerSound_, p.position + glm::vec3(0.0f, 1.4f, 0.0f), 0.75f, 1.0f, false);
+            audio_.playAt(powerSound_, p.position + glm::vec3(0.0f, 1.4f, 0.0f), 0.75f * sfxGain(), 1.0f, false);
         LOG_INFO("panel: power restored");
     } else if (p.tripped) {
         if (switchSound_ >= 0)
-            audio_.playAt(switchSound_, p.position + glm::vec3(0.0f, 1.4f, 0.0f), 0.9f, 0.7f, false);
+            audio_.playAt(switchSound_, p.position + glm::vec3(0.0f, 1.4f, 0.0f), 0.9f * sfxGain(), 0.7f, false);
         LOG_INFO("panel: main tripped");
     }
 }
@@ -741,9 +742,9 @@ bool Game::fireDirectorEvent(int kind) {
         if (!directorSpot(spot, 16.0f, 45.0f, false)) return false;
         bool creak = (nextDirectorRand() % 2) == 0;
         if (creak && doorSound_ >= 0)
-            audio_.playAt(doorSound_, spot + glm::vec3(0.0f, 1.0f, 0.0f), 0.22f, 0.82f, false);
+            audio_.playAt(doorSound_, spot + glm::vec3(0.0f, 1.0f, 0.0f), 0.22f * sfxGain(), 0.82f, false);
         else if (dripSound_ >= 0)
-            audio_.playAt(dripSound_, spot + glm::vec3(0.0f, 1.2f, 0.0f), 0.30f, 0.75f, false);
+            audio_.playAt(dripSound_, spot + glm::vec3(0.0f, 1.2f, 0.0f), 0.30f * sfxGain(), 0.75f, false);
     } else if (kind == 1) {
         // A light decides to misbehave for a while.
         if (!directorSpot(spot, 3.0f, 14.0f, true)) return false;
@@ -771,7 +772,7 @@ bool Game::fireDirectorEvent(int kind) {
         figureFade_ = 1.0f;
         if (kind == 3) {
             if (doorSound_ >= 0)
-                audio_.playAt(doorSound_, spot + glm::vec3(0.0f, 1.0f, 0.0f), 0.18f, 0.62f, false);
+                audio_.playAt(doorSound_, spot + glm::vec3(0.0f, 1.0f, 0.0f), 0.18f * sfxGain(), 0.62f, false);
             if (stutterIndex_ >= 0) level_.fixtures()[stutterIndex_].state = stutterSaved_;
             stutterIndex_ = -1;
         }
@@ -827,7 +828,7 @@ void Game::toggleFlashlight() {
             pickupText_ = "FRESH CELL IN THE FLASHLIGHT";
             pickupFlash_ = 3.0f;
             if (switchSound_ >= 0)
-                audio_.playAt(switchSound_, player_.eyePosition(), 0.5f, 1.2f, true);
+                audio_.playAt(switchSound_, player_.eyePosition(), 0.5f * sfxGain(), 1.2f, true);
             LOG_INFO("flashlight: cell replaced, battery %.2f", flashlightBattery_);
         } else {
             pickupText_ = "FLASHLIGHT DEAD - NO SPARE CELL";
@@ -836,7 +837,7 @@ void Game::toggleFlashlight() {
         return;
     }
     flashlightOn_ = !flashlightOn_;
-    if (switchSound_ >= 0) audio_.playAt(switchSound_, player_.eyePosition(), 0.45f, 1.35f, true);
+    if (switchSound_ >= 0) audio_.playAt(switchSound_, player_.eyePosition(), 0.45f * sfxGain(), 1.35f, true);
 }
 
 void Game::adjustFlashlight(float delta) {
@@ -932,7 +933,7 @@ void Game::renderFrame(bool drawUI) {
     if (!drawUI) return;
 
     if (platform_->isHeadless()) renderer_.bindTarget();
-    ui_.begin(w, h, platform_->input());
+    ui_.begin(w, h, frameInput_);
     if (state_ == State::Title) drawTitle();
     else if (state_ == State::Credits) drawCredits();
     else if (state_ == State::Ending) {
@@ -1059,6 +1060,102 @@ void Game::drawHUD() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Phase 10: key bindings. One redirect per action, applied to the raw input
+// once per frame.
+// ---------------------------------------------------------------------------
+std::string Game::keyLabel(int key) const {
+    struct Named { int code; const char* text; };
+    static const Named table[] = {
+        {32, "SPACE"},   {39, "'"},       {44, ","},        {45, "-"},       {46, "."},
+        {47, "/"},       {48, "0"},       {49, "1"},        {50, "2"},       {51, "3"},
+        {52, "4"},       {53, "5"},       {54, "6"},        {55, "7"},       {56, "8"},
+        {57, "9"},       {59, ";"},       {61, "="},        {256, "ESC"},    {257, "ENTER"},
+        {258, "TAB"},    {259, "BACKSPACE"},{262, "RIGHT"},  {263, "LEFT"},   {264, "DOWN"},
+        {265, "UP"},     {340, "L SHIFT"}, {341, "L CTRL"},  {342, "L ALT"},  {344, "R SHIFT"},
+        {345, "R CTRL"}, {346, "R ALT"},   {290, "F1"},      {291, "F2"},     {292, "F3"},
+        {293, "F4"},     {294, "F5"},      {295, "F6"},      {296, "F7"},     {297, "F8"},
+        {298, "F9"},     {299, "F10"},     {300, "F11"},     {301, "F12"},
+    };
+    for (const Named& n : table)
+        if (n.code == key) return n.text;
+    if (key >= 'A' && key <= 'Z') return std::string(1, (char)key);
+    char buf[24];
+    std::snprintf(buf, sizeof(buf), "KEY %d", key);
+    return buf;
+}
+
+InputState Game::mapInput(const InputState& raw) const {
+    InputState out;
+    for (int i = 0; i < MOUSE_COUNT; i++) {
+        out.mouseDown[i] = raw.mouseDown[i];
+        out.mousePressed[i] = raw.mousePressed[i];
+        out.mouseReleased[i] = raw.mouseReleased[i];
+    }
+    out.mouseX = raw.mouseX;
+    out.mouseY = raw.mouseY;
+    out.mouseDX = raw.mouseDX;
+    out.mouseDY = raw.mouseDY;
+    out.scroll = raw.scroll;
+
+    static const int canonical[BIND_COUNT] = {KEY_W,  KEY_S,   KEY_A,    KEY_D,
+                                              KEY_LEFT_SHIFT, KEY_LEFT_CONTROL, KEY_LEFT_ALT,
+                                              KEY_E,  KEY_F,   KEY_TAB,  KEY_ESCAPE};
+    auto set = [&](int slot, int from) {
+        if (slot < 0 || slot >= KEY_COUNT || from < 0 || from >= KEY_COUNT) return;
+        out.down[slot] |= raw.down[from];
+        out.pressed[slot] |= raw.pressed[from];
+        out.released[slot] |= raw.released[from];
+    };
+    for (int a = 0; a < BIND_COUNT; a++) set(canonical[a], settings_.bind[a]);
+
+    // The extra default keys only work while the action still has its default
+    // binding, so a rebound key never fires two actions.
+    if (settings_.bind[BIND_SPRINT] == KEY_LEFT_SHIFT) set(KEY_RIGHT_SHIFT, KEY_RIGHT_SHIFT);
+    if (settings_.bind[BIND_CROUCH] == KEY_LEFT_CONTROL) set(KEY_C, KEY_C);
+    if (settings_.bind[BIND_INVENTORY] == KEY_TAB) set(KEY_I, KEY_I);
+
+    // Keys that are never rebindable.
+    const int fixed[] = {KEY_ENTER, KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN,
+                         KEY_F3, KEY_F5, KEY_F8, KEY_F9, KEY_F11};
+    for (int k : fixed) set(k, k);
+    return out;
+}
+
+void Game::beginRebind(int action) {
+    if (action < 0 || action >= BIND_COUNT) return;
+    rebindAction_ = action;
+    rebindMessage_.clear();
+    rebindMessageTimer_ = 0.0f;
+    platform_->setCursorCaptured(false);
+}
+
+void Game::captureRebindKey() {
+    if (rebindAction_ < 0) return;
+    const InputState& raw = platform_->input();
+    if (raw.keyPressed(KEY_ESCAPE)) {
+        rebindAction_ = -1;
+        rebindMessage_ = "REBIND CANCELLED";
+        rebindMessageTimer_ = 2.0f;
+        return;
+    }
+    for (int k = 0; k < KEY_COUNT; k++) {
+        if (!raw.pressed[k]) continue;
+        int other = settings_.bindingConflict(rebindAction_, k);
+        if (other >= 0) {
+            rebindMessage_ = std::string(keyLabel(k)) + " IS ALREADY " + bindingLabel(other);
+            rebindMessageTimer_ = 3.0f;
+            return;                       // keep waiting for another key
+        }
+        settings_.bind[rebindAction_] = k;
+        rebindMessage_ = std::string(bindingLabel(rebindAction_)) + " = " + keyLabel(k);
+        rebindMessageTimer_ = 2.5f;
+        rebindAction_ = -1;
+        settings_.save("settings.cfg");
+        return;
+    }
+}
+
 void Game::drawInventoryStrip() {
     const char* shortNames[4] = {"FUSE", "BATTERY", "KEY", "SCREWDRIVER"};
     std::string line;
@@ -1106,7 +1203,7 @@ void Game::drawInventory() {
         char cnt[24];
         std::snprintf(cnt, sizeof(cnt), "x%d", n);
         ui_.text(row.x + row.w - 12.0f, y + 9.0f, 15.0f, n > 0 ? kInk : kDim, cnt, ALIGN_RIGHT);
-        if (platform_->input().mouseClicked(MOUSE_LEFT) && row.contains(ui_.mouseX(), ui_.mouseY()))
+        if (frameInput_.mouseClicked(MOUSE_LEFT) && row.contains(ui_.mouseX(), ui_.mouseY()))
             inventorySel_ = i;
         y += 38.0f;
     }
@@ -1236,7 +1333,7 @@ void Game::drawEnding() {
         float a = std::min(1.0f, (endingTimer_ - 13.0f) * 2.0f);
         ui_.text(w * 0.5f, h * 0.80f, 15.0f, glm::vec4(0.72f, 0.69f, 0.56f, a), "PRESS ENTER",
                  ALIGN_CENTER);
-        if (platform_->input().keyPressed(KEY_ENTER) || platform_->input().mouseClicked(MOUSE_LEFT)) {
+        if (frameInput_.keyPressed(KEY_ENTER) || frameInput_.mouseClicked(MOUSE_LEFT)) {
             state_ = State::Title;
             menuCamTime_ = 0.0f;
         }
@@ -1384,59 +1481,108 @@ void Game::drawSettings() {
 
     float x = panel.x + 24.0f;
     float cw = pw - 48.0f;
-    float y = panel.y + 62.0f;
+    float y = panel.y + 56.0f;
     float rowH = 30.0f;
     char value[64];
 
-    std::snprintf(value, sizeof(value), "%.1f", settings_.sensitivity);
-    ui_.slider(20, {x, y, cw, rowH}, "MOUSE SENSITIVITY", settings_.sensitivity, 0.4f, 8.0f, value);
-    y += rowH + 4.0f;
-    std::snprintf(value, sizeof(value), "%.0f", settings_.fov);
-    ui_.slider(21, {x, y, cw, rowH}, "FIELD OF VIEW", settings_.fov, 60.0f, 100.0f, value);
-    y += rowH + 4.0f;
-    std::snprintf(value, sizeof(value), "%.0f%%", settings_.renderScale * 100.0f);
-    ui_.slider(22, {x, y, cw, rowH}, "RENDER SCALE", settings_.renderScale, 0.5f, 1.0f, value);
-    y += rowH + 4.0f;
-    std::snprintf(value, sizeof(value), "%.0f%%", settings_.masterVolume * 100.0f);
-    ui_.slider(23, {x, y, cw, rowH}, "MASTER VOLUME", settings_.masterVolume, 0.0f, 1.0f, value);
-    y += rowH + 10.0f;
-
-    ui_.toggle(24, {x, y, cw * 0.48f, rowH}, "INVERT MOUSE Y", settings_.invertY);
-    ui_.toggle(25, {x + cw * 0.52f, y, cw * 0.48f, rowH}, "FULLSCREEN", settings_.fullscreen);
-    y += rowH + 4.0f;
-    ui_.toggle(26, {x, y, cw * 0.48f, rowH}, "VSYNC", settings_.vsync);
-    ui_.toggle(27, {x + cw * 0.52f, y, cw * 0.48f, rowH}, "DEBUG OVERLAY (F3)", settings_.showDebug);
-    y += rowH + 12.0f;
-
-    ui_.text(x, y, 14.0f, kDim, "QUALITY PRESET");
-    y += 22.0f;
-    float bwid = (cw - 16.0f) / 3.0f;
-    const char* presets[] = {"LOW", "MEDIUM", "HIGH"};
+    // Tabs
+    const char* tabs[] = {"GRAPHICS", "AUDIO", "CONTROLS"};
+    float tabW = (cw - 16.0f) / 3.0f;
     for (int i = 0; i < 3; i++) {
-        if (ui_.button(30 + i, {x + i * (bwid + 8.0f), y, bwid, 34.0f}, presets[i], 15.0f,
-                       settings_.preset == i)) {
-            settings_.preset = i;
-            settings_.renderScale = settings_.presetRenderScale();
-            applySettings(true);
-        }
+        if (ui_.button(70 + i, {x + i * (tabW + 8.0f), y, tabW, 32.0f}, tabs[i], 14.0f,
+                       settingsTab_ == i))
+            settingsTab_ = i;
     }
     y += 44.0f;
 
-    ui_.text(x, y, 14.0f, kDim, "RESOLUTION (windowed)");
-    y += 22.0f;
-    for (int i = 0; i < kResolutionCount; i++) {
-        float bw = (cw - 4.0f * 6.0f) / kResolutionCount;
-        bool active = settings_.width == kResolutions[i][0] && settings_.height == kResolutions[i][1];
-        if (ui_.button(40 + i, {x + i * (bw + 6.0f), y, bw, 32.0f}, kResolutionLabels[i], 12.5f, active)) {
-            settings_.width = kResolutions[i][0];
-            settings_.height = kResolutions[i][1];
-            platform_->applyVideoMode(settings_.width, settings_.height, settings_.fullscreen, settings_.vsync);
+    if (settingsTab_ == 0) {
+        std::snprintf(value, sizeof(value), "%.1f", settings_.sensitivity);
+        ui_.slider(20, {x, y, cw, rowH}, "MOUSE SENSITIVITY", settings_.sensitivity, 0.4f, 8.0f, value);
+        y += rowH + 4.0f;
+        std::snprintf(value, sizeof(value), "%.0f", settings_.fov);
+        ui_.slider(21, {x, y, cw, rowH}, "FIELD OF VIEW", settings_.fov, 60.0f, 100.0f, value);
+        y += rowH + 4.0f;
+        std::snprintf(value, sizeof(value), "%.0f%%", settings_.renderScale * 100.0f);
+        ui_.slider(22, {x, y, cw, rowH}, "RENDER SCALE", settings_.renderScale, 0.5f, 1.0f, value);
+        y += rowH + 8.0f;
+
+        ui_.toggle(24, {x, y, cw * 0.48f, rowH}, "INVERT MOUSE Y", settings_.invertY);
+        ui_.toggle(25, {x + cw * 0.52f, y, cw * 0.48f, rowH}, "FULLSCREEN", settings_.fullscreen);
+        y += rowH + 4.0f;
+        ui_.toggle(26, {x, y, cw * 0.48f, rowH}, "VSYNC", settings_.vsync);
+        ui_.toggle(27, {x + cw * 0.52f, y, cw * 0.48f, rowH}, "DEBUG OVERLAY (F3)", settings_.showDebug);
+        y += rowH + 12.0f;
+
+        ui_.text(x, y, 14.0f, kDim, "QUALITY PRESET");
+        y += 22.0f;
+        float bwid = (cw - 16.0f) / 3.0f;
+        const char* presets[] = {"LOW", "MEDIUM", "HIGH"};
+        for (int i = 0; i < 3; i++) {
+            if (ui_.button(30 + i, {x + i * (bwid + 8.0f), y, bwid, 34.0f}, presets[i], 15.0f,
+                           settings_.preset == i)) {
+                settings_.preset = i;
+                settings_.renderScale = settings_.presetRenderScale();
+                applySettings(true);
+            }
         }
+        y += 44.0f;
+
+        ui_.text(x, y, 14.0f, kDim, "RESOLUTION (windowed)");
+        y += 22.0f;
+        for (int i = 0; i < kResolutionCount; i++) {
+            float bw = (cw - 4.0f * 6.0f) / kResolutionCount;
+            bool active = settings_.width == kResolutions[i][0] && settings_.height == kResolutions[i][1];
+            if (ui_.button(40 + i, {x + i * (bw + 6.0f), y, bw, 32.0f}, kResolutionLabels[i], 12.5f, active)) {
+                settings_.width = kResolutions[i][0];
+                settings_.height = kResolutions[i][1];
+                platform_->applyVideoMode(settings_.width, settings_.height, settings_.fullscreen,
+                                          settings_.vsync);
+            }
+        }
+    } else if (settingsTab_ == 1) {
+        std::snprintf(value, sizeof(value), "%.0f%%", settings_.masterVolume * 100.0f);
+        if (ui_.slider(23, {x, y, cw, rowH}, "MASTER VOLUME", settings_.masterVolume, 0.0f, 1.0f, value))
+            audio_.setLoopGain(0.16f * ambGain());
+        y += rowH + 4.0f;
+        std::snprintf(value, sizeof(value), "%.0f%%", settings_.ambientVolume * 100.0f);
+        if (ui_.slider(80, {x, y, cw, rowH}, "AMBIENT (ROOM TONE, BUZZ)", settings_.ambientVolume, 0.0f,
+                       1.0f, value))
+            audio_.setLoopGain(0.16f * ambGain());
+        y += rowH + 4.0f;
+        std::snprintf(value, sizeof(value), "%.0f%%", settings_.effectsVolume * 100.0f);
+        ui_.slider(81, {x, y, cw, rowH}, "EFFECTS (DOORS, PICKUPS, DRIPS)", settings_.effectsVolume, 0.0f,
+                   1.0f, value);
+        y += rowH + 4.0f;
+        std::snprintf(value, sizeof(value), "%.0f%%", settings_.footstepsVolume * 100.0f);
+        ui_.slider(82, {x, y, cw, rowH}, "FOOTSTEPS", settings_.footstepsVolume, 0.0f, 1.0f, value);
+        y += rowH + 12.0f;
+        ui_.text(x, y, 13.0f, kDim, "MASTER MULTIPLIES EVERY CHANNEL.");
+    } else {
+        ui_.text(x, y, 13.0f, kDim, "CLICK A BINDING, THEN PRESS THE KEY. ESC CANCELS.");
+        y += 24.0f;
+        float bwid = 190.0f;
+        for (int a = 0; a < BIND_COUNT; a++) {
+            bool waiting = rebindAction_ == a;
+            ui_.text(x + 4.0f, y + 8.0f, 14.0f, kInk, bindingLabel(a));
+            std::string label = waiting ? "PRESS A KEY..." : keyLabel(settings_.bind[a]);
+            if (ui_.button(100 + a, {x + cw - bwid, y, bwid, 28.0f}, label, 14.0f, waiting))
+                beginRebind(a);
+            y += 32.0f;
+        }
+        if (ui_.button(120, {x, y + 4.0f, 210.0f, 30.0f}, "RESET TO DEFAULTS", 13.0f)) {
+            settings_.resetBindings();
+            settings_.save("settings.cfg");
+            rebindMessage_ = "BINDINGS RESET";
+            rebindMessageTimer_ = 2.0f;
+        }
+        if (rebindMessageTimer_ > 0.0f)
+            ui_.text(x + 226.0f, y + 12.0f, 13.0f, glm::vec4(0.88f, 0.78f, 0.48f, 1.0f), rebindMessage_);
     }
 
     float by = panel.y + ph - 54.0f;
     if (ui_.button(50, {panel.x + pw - 200.0f, by, 176.0f, 38.0f}, "BACK", 17.0f, true)) {
         applySettings(false);
+        settings_.save("settings.cfg");
         state_ = settingsReturn_;
         if (state_ == State::Playing) platform_->setCursorCaptured(true);
     }
@@ -1451,10 +1597,12 @@ void Game::run() {
         float dt = (float)std::min(0.1, std::max(0.0, now - lastTime_));
         lastTime_ = now;
 
+        frameInput_ = mapInput(platform_->input());
+        captureRebindKey();
         handleGlobalKeys();
         if (state_ == State::Playing) {
             // Look is applied once per frame; movement runs on fixed steps.
-            player_.applyLook(platform_->input().mouseDX, platform_->input().mouseDY, !overlayOpen());
+            player_.applyLook(frameInput_.mouseDX, frameInput_.mouseDY, !overlayOpen());
             accumulator_ += dt;
             int steps = 0;
             while (accumulator_ >= 1.0 / 120.0 && steps < 8) {
@@ -1797,6 +1945,13 @@ void Game::runShotCapture(const std::string& dir) {
     reading_ = false;
     captureUI("14-title", State::Title);
     captureUI("25-credits", State::Credits);
+    settingsTab_ = 1;
+    captureUI("27-settings-audio", State::Settings);
+    settingsTab_ = 2;
+    rebindAction_ = BIND_SPRINT;
+    captureUI("28-settings-controls", State::Settings);
+    rebindAction_ = -1;
+    settingsTab_ = 0;
     captureUI("26-ending", State::Ending);
     if (level_.hasPanel()) {
         inventory_[0] = 1;
@@ -2246,6 +2401,46 @@ int Game::runSelfTest() {
         std::snprintf(detail, sizeof(detail), "mean luma %.1f -> %.1f with the beam on (%.2fx)",
                       off, on, off > 0.01f ? on / off : 0.0f);
         check("flashlight_lights", ok, detail);
+    }
+
+    // Key bindings have to survive a reload and must never collide.
+    {
+        Settings original = settings_;
+        settings_.resetBindings();
+        int forwardDefault = settings_.bind[BIND_FORWARD];
+        // Rebind forward to the up arrow, exactly as the controls screen does.
+        int conflict = settings_.bindingConflict(BIND_FORWARD, KEY_UP);
+        settings_.bind[BIND_FORWARD] = KEY_UP;
+        settings_.save("selftest-settings.cfg");
+        settings_.resetBindings();
+        settings_.load("selftest-settings.cfg");
+        bool persisted = settings_.bind[BIND_FORWARD] == KEY_UP;
+        // A second action cannot take the same key.
+        int taken = settings_.bindingConflict(BIND_BACK, KEY_UP);
+        // The mapping has to make the new key drive the action and the old one stop.
+        InputState raw;
+        raw.down[KEY_UP] = true;
+        raw.pressed[KEY_UP] = true;
+        InputState mapped = mapInput(raw);
+        bool newKeyWorks = mapped.down[KEY_W] && mapped.pressed[KEY_W];
+        InputState rawOld;
+        rawOld.down[KEY_W] = true;
+        bool oldKeyDead = !mapInput(rawOld).down[KEY_W];
+        // And a saved game keeps the binding because settings reload from disk.
+        settings_.save("selftest-settings.cfg");
+        settings_ = original;
+        settings_.load("selftest-settings.cfg");
+        bool reloaded = settings_.bind[BIND_FORWARD] == KEY_UP;
+        settings_ = original;
+        settings_.resetBindings();
+        std::remove("selftest-settings.cfg");
+        bool ok = conflict < 0 && persisted && taken == BIND_FORWARD && newKeyWorks && oldKeyDead &&
+                  reloaded && forwardDefault == KEY_W;
+        std::snprintf(detail, sizeof(detail),
+                      "forward %d->%d saved=%d reloaded=%d new-key=%d old-key-dead=%d conflict=%d",
+                      forwardDefault, KEY_UP, persisted ? 1 : 0, reloaded ? 1 : 0, newKeyWorks ? 1 : 0,
+                      oldKeyDead ? 1 : 0, taken);
+        check("keybind_persists", ok, detail);
     }
 
     // The director has to be quiet, varied and reproducible from its seed.
