@@ -3,6 +3,7 @@
 #include "../Renderer/Renderer.h"
 #include "../Graphics/ProceduralTextures.h"
 #include "GeometryBuilder.h"
+#include "Generator.h"
 #include <glm/glm.hpp>
 #include <string>
 #include <vector>
@@ -46,7 +47,10 @@ struct Inspectable {
 
 class Level {
 public:
-    bool build(const MaterialLibrary& materials, int seed);
+    bool build(const MaterialLibrary& materials, int seed);            // fixed test layout
+    bool buildProcedural(const MaterialLibrary& materials, int seed);   // phase 3 generator
+    bool isProcedural() const { return procedural_; }
+    const Layout& layout() const { return layout_; }
     void destroy();
 
     void update(float dt, float time, const glm::vec3& playerPos);
@@ -66,6 +70,17 @@ public:
     const char* name() const { return "LEVEL 0 - THE LOBBY"; }
 
 private:
+    struct TileChunk {
+        int ix = 0, iz = 0;
+        float centerX = 0.0f, centerZ = 0.0f;
+        bool built = false;
+        GeometryBuilder wallA, wallB, floor, ceiling, trim;
+        Mesh meshWallA, meshWallB, meshFloor, meshCeiling, meshTrim;
+    };
+    void buildTileGeometry(TileChunk& tile);
+    void streamTiles(const glm::vec3& playerPos, bool buildAll);
+    void addProceduralCollision();
+
     struct Opening { float a, b, top; };
     void wallX(GeometryBuilder& primary, GeometryBuilder& secondary, GeometryBuilder& trim,
                float x0, float x1, float z, float y0, float y1, std::vector<Opening> openings, bool collide);
@@ -83,6 +98,12 @@ private:
     std::vector<Door> doors_;
     std::vector<Inspectable> inspectables_;
     CollisionWorld collision_;
+
+    std::vector<TileChunk> tiles_;
+    Layout layout_;
+    bool procedural_ = false;
+    float streamRadius_ = 66.0f;
+    float unloadRadius_ = 96.0f;
 
     glm::vec3 spawnPos_{0.0f, 0.0f, 0.0f};
     float spawnYaw_ = 0.0f;

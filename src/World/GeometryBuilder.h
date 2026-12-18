@@ -14,8 +14,8 @@ public:
     void addBox(const glm::vec3& min, const glm::vec3& max, float uvPerMetre, bool collide, int faceMask = 0x3F);
 
     // Horizontal surface (floor facing up, ceiling facing down).
-    void addFloor(float x0, float z0, float x1, float z1, float y, float uvPerMetre);
-    void addCeiling(float x0, float z0, float x1, float z1, float y, float uvPerMetre);
+    void addFloor(float x0, float z0, float x1, float z1, float y, float uvPerMetre, bool collide = true);
+    void addCeiling(float x0, float z0, float x1, float z1, float y, float uvPerMetre, bool collide = true);
 
     // Wall along the X axis (constant z) or Z axis (constant x).
     void addWallX(float x0, float x1, float z, float y0, float y1, float thickness, float uvPerMetre, bool collide);

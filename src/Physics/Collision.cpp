@@ -16,27 +16,42 @@ MoveResult CollisionWorld::move(glm::vec3 pos, float radius, float height, const
     MoveResult res;
     res.position = pos;
 
+    // Horizontal passes use a vertically inset box so a floor slab the feet
+    // rest on (or a ceiling exactly at head height) never counts as a wall.
+    const float kFeetInset = 0.03f;
     if (delta.x != 0.0f) {
         res.position.x += delta.x;
         AABB pb = playerBox(res.position, radius, height);
+        pb.min.y += kFeetInset;
+        pb.max.y -= kFeetInset;
         for (const AABB& b : boxes_) {
             if (!pb.overlaps(b)) continue;
-            if (delta.x > 0) res.position.x = b.min.x - radius - 0.0005f;
-            else             res.position.x = b.max.x + radius + 0.0005f;
+            float target = (delta.x > 0) ? b.min.x - radius - 0.0005f : b.max.x + radius + 0.0005f;
+            // Resolve shallow overlaps only; a deep one means we are inside a
+            // slab, and snapping to its far edge would teleport the player.
+            if (std::fabs(target - res.position.x) > 0.75f) continue;
+            res.position.x = target;
             res.hitWall = true;
             pb = playerBox(res.position, radius, height);
+            pb.min.y += kFeetInset;
+            pb.max.y -= kFeetInset;
         }
     }
 
     if (delta.z != 0.0f) {
         res.position.z += delta.z;
         AABB pb = playerBox(res.position, radius, height);
+        pb.min.y += kFeetInset;
+        pb.max.y -= kFeetInset;
         for (const AABB& b : boxes_) {
             if (!pb.overlaps(b)) continue;
-            if (delta.z > 0) res.position.z = b.min.z - radius - 0.0005f;
-            else             res.position.z = b.max.z + radius + 0.0005f;
+            float target = (delta.z > 0) ? b.min.z - radius - 0.0005f : b.max.z + radius + 0.0005f;
+            if (std::fabs(target - res.position.z) > 0.75f) continue;
+            res.position.z = target;
             res.hitWall = true;
             pb = playerBox(res.position, radius, height);
+            pb.min.y += kFeetInset;
+            pb.max.y -= kFeetInset;
         }
     }
 

@@ -127,7 +127,9 @@ void Renderer::setLights(const std::vector<Light>& lights) {
     cands.reserve(lights.size());
     for (int i = 0; i < (int)lights.size(); i++) {
         if (lights[i].intensity <= 0.002f) continue;
-        cands.push_back({i, glm::length(lights[i].position - cameraPos_) - lights[i].range * 0.35f});
+        // Sort by how close the light is to the edge of its own range, so the
+        // ones dropped when we exceed eight contribute the least.
+        cands.push_back({i, glm::length(lights[i].position - cameraPos_) - lights[i].range});
     }
     std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.dist < b.dist; });
     activeCount_ = std::min<int>(8, (int)cands.size());

@@ -319,6 +319,8 @@ void Level::updateDoorCollision(Door& d) {
 }
 
 void Level::update(float dt, float time, const glm::vec3& playerPos) {
+    if (procedural_) streamTiles(playerPos, false);
+
     // Doors swing smoothly toward their target angle.
     for (Door& d : doors_) {
         float diff = d.targetAngle - d.angle;
@@ -359,11 +361,22 @@ void Level::update(float dt, float time, const glm::vec3& playerPos) {
 void Level::draw(Renderer& renderer, const MaterialLibrary& materials) {
     const glm::mat4 identity(1.0f);
 
-    renderer.submit(floorMesh_, materials.carpet.material, identity);
-    renderer.submit(ceilingMesh_, materials.ceiling.material, identity);
-    renderer.submit(wallAMesh_, materials.wallpaperA.material, identity);
-    renderer.submit(wallBMesh_, materials.wallpaperB.material, identity);
-    renderer.submit(trimMesh_, materials.trim.material, identity);
+    if (procedural_) {
+        for (const TileChunk& tile : tiles_) {
+            if (!tile.built) continue;
+            renderer.submit(tile.meshFloor, materials.carpet.material, identity);
+            renderer.submit(tile.meshCeiling, materials.ceiling.material, identity);
+            renderer.submit(tile.meshWallA, materials.wallpaperA.material, identity);
+            renderer.submit(tile.meshWallB, materials.wallpaperB.material, identity);
+            renderer.submit(tile.meshTrim, materials.trim.material, identity);
+        }
+    } else {
+        renderer.submit(floorMesh_, materials.carpet.material, identity);
+        renderer.submit(ceilingMesh_, materials.ceiling.material, identity);
+        renderer.submit(wallAMesh_, materials.wallpaperA.material, identity);
+        renderer.submit(wallBMesh_, materials.wallpaperB.material, identity);
+        renderer.submit(trimMesh_, materials.trim.material, identity);
+    }
     renderer.submit(metalMesh_, materials.metal.material, identity);
     renderer.submit(housingMesh_, materials.metal.material, identity);
 
@@ -378,9 +391,12 @@ void Level::draw(Renderer& renderer, const MaterialLibrary& materials) {
 
     // Doors.
     for (const Door& d : doors_) {
-        glm::mat4 model = glm::translate(glm::mat4(1.0f), d.hinge);
+        // Inset the leaf inside its frame so no face is coplanar with the
+        // frame, the wall reveal or the threshold (that is what flickered).
+        glm::vec3 dir(std::cos(d.angle), 0.0f, -std::sin(d.angle));
+        glm::mat4 model = glm::translate(glm::mat4(1.0f), d.hinge + dir * 0.015f);
         model = glm::rotate(model, d.angle, glm::vec3(0, 1, 0));
-        model = glm::scale(model, glm::vec3(d.width, d.height / 2.15f, 1.0f));
+        model = glm::scale(model, glm::vec3(d.width - 0.03f, d.height / 2.15f, 1.0f));
         renderer.submit(doorMesh_, materials.door.material, model);
         renderer.submit(doorHandleMesh_, materials.metal.material, model);
     }
@@ -398,4 +414,261 @@ void Level::draw(Renderer& renderer, const MaterialLibrary& materials) {
             renderer.submit(hatchMesh_, materials.hatch.material, model);
         }
     }
+}
+
+// ===========================================================================
+// Phase 3: procedural layout, tile-chunked geometry and streaming.
+// ===========================================================================
+
+namespace {
+
+constexpr float kTileSize = 24.0f;
+
+struct Span { float a, b; };
+
+// Splits [a,b] into the solid spans left by the openings, plus the lintels.
+void splitWall(const WallRun& w, std::vector<Span>& solid, std::vector<Span>& lintels) {
+    std::vector<Opening> ops = w.openings;
+    std::sort(ops.begin(), ops.end(), [](const Opening& x, const Opening& y) { return x.a < y.a; });
+    float cursor = w.a;
+    for (const Opening& o : ops) {
+        if (o.a > cursor) solid.push_back({cursor, o.a});
+        if (o.top < w.height) lintels.push_back({o.a, o.b});
+        cursor = std::max(cursor, o.b);
+    }
+    if (cursor < w.b) solid.push_back({cursor, w.b});
+}
+
+void clipSpan(Span& s, float lo, float hi) {
+    s.a = std::max(s.a, lo);
+    s.b = std::min(s.b, hi);
+}
+
+} // namespace
+
+void Level::buildTileGeometry(TileChunk& tile) {
+    const float cx0 = (float)tile.ix * kTileSize;
+    const float cz0 = (float)tile.iz * kTileSize;
+    const float cx1 = cx0 + kTileSize;
+    const float cz1 = cz0 + kTileSize;
+    const float t = kWallThickness * 0.5f;
+
+    tile.wallA.clear();
+    tile.wallB.clear();
+    tile.floor.clear();
+    tile.ceiling.clear();
+    tile.trim.clear();
+
+    for (const RoomRect& r : layout_.rooms) {
+        float x0 = std::max(r.x0, cx0), x1 = std::min(r.x1, cx1);
+        float z0 = std::max(r.z0, cz0), z1 = std::min(r.z1, cz1);
+        if (x1 - x0 < 0.05f || z1 - z0 < 0.05f) continue;
+        tile.floor.addFloor(x0, z0, x1, z1, 0.0f, 2.4f, false);
+        tile.ceiling.addCeiling(x0, z0, x1, z1, r.height, 0.6f, false);
+    }
+    for (const CorridorRect& c : layout_.corridors) {
+        float x0 = std::max(c.x0, cx0), x1 = std::min(c.x1, cx1);
+        float z0 = std::max(c.z0, cz0), z1 = std::min(c.z1, cz1);
+        if (x1 - x0 < 0.05f || z1 - z0 < 0.05f) continue;
+        // Corridors sit 2 mm above the room floor / below the ceiling so the
+        // overlapping strip never z-fights.
+        tile.floor.addFloor(x0, z0, x1, z1, 0.002f, 2.4f, false);
+        tile.ceiling.addCeiling(x0, z0, x1, z1, ceilingH_ + 0.002f, 0.6f, false);
+    }
+
+    int variant = 0;
+    for (const WallRun& w : layout_.walls) {
+        std::vector<Span> solid, lintels;
+        splitWall(w, solid, lintels);
+        if (w.alongX) {
+            if (w.fixed + t < cz0 || w.fixed - t > cz1) continue;
+            for (Span s : solid) {
+                clipSpan(s, cx0, cx1);
+                if (s.b - s.a < 0.02f) continue;
+                GeometryBuilder& g = (variant++ % 2) ? tile.wallB : tile.wallA;
+                g.addWallX(s.a, s.b, w.fixed, 0.0f, w.height, kWallThickness, 2.4f, false);
+                tile.trim.addBox({s.a, 0.0f, w.fixed - t - 0.02f}, {s.b, 0.11f, w.fixed + t + 0.02f}, 0.5f, false, 0x3F);
+            }
+            for (Span s : lintels) {
+                clipSpan(s, cx0, cx1);
+                if (s.b - s.a < 0.02f) continue;
+                GeometryBuilder& g = (variant++ % 2) ? tile.wallB : tile.wallA;
+                g.addWallX(s.a, s.b, w.fixed, 2.2f, w.height, kWallThickness, 2.4f, false);
+            }
+        } else {
+            if (w.fixed + t < cx0 || w.fixed - t > cx1) continue;
+            for (Span s : solid) {
+                clipSpan(s, cz0, cz1);
+                if (s.b - s.a < 0.02f) continue;
+                GeometryBuilder& g = (variant++ % 2) ? tile.wallB : tile.wallA;
+                g.addWallZ(s.a, s.b, w.fixed, 0.0f, w.height, kWallThickness, 2.4f, false);
+                tile.trim.addBox({w.fixed - t - 0.02f, 0.0f, s.a}, {w.fixed + t + 0.02f, 0.11f, s.b}, 0.5f, false, 0x3F);
+            }
+            for (Span s : lintels) {
+                clipSpan(s, cz0, cz1);
+                if (s.b - s.a < 0.02f) continue;
+                GeometryBuilder& g = (variant++ % 2) ? tile.wallB : tile.wallA;
+                g.addWallZ(s.a, s.b, w.fixed, 2.2f, w.height, kWallThickness, 2.4f, false);
+            }
+        }
+    }
+
+    tile.meshWallA.destroy();
+    tile.meshWallB.destroy();
+    tile.meshFloor.destroy();
+    tile.meshCeiling.destroy();
+    tile.meshTrim.destroy();
+    tile.meshWallA = tile.wallA.build();
+    tile.meshWallB = tile.wallB.build();
+    tile.meshFloor = tile.floor.build();
+    tile.meshCeiling = tile.ceiling.build();
+    tile.meshTrim = tile.trim.build();
+    tile.built = true;
+}
+
+void Level::streamTiles(const glm::vec3& playerPos, bool buildAll) {
+    for (TileChunk& tile : tiles_) {
+        float dx = tile.centerX - playerPos.x;
+        float dz = tile.centerZ - playerPos.z;
+        float dist = std::sqrt(dx * dx + dz * dz);
+        if (!tile.built && (buildAll || dist <= streamRadius_)) {
+            buildTileGeometry(tile);
+        } else if (tile.built && !buildAll && dist > unloadRadius_) {
+            tile.meshWallA.destroy();
+            tile.meshWallB.destroy();
+            tile.meshFloor.destroy();
+            tile.meshCeiling.destroy();
+            tile.meshTrim.destroy();
+            tile.built = false;
+        }
+    }
+}
+
+void Level::addProceduralCollision() {
+    collision_.clear();
+    const float t = kWallThickness * 0.5f;
+    for (const RoomRect& r : layout_.rooms) {
+        collision_.add({{r.x0, -0.4f, r.z0}, {r.x1, 0.0f, r.z1}});
+        collision_.add({{r.x0, r.height, r.z0}, {r.x1, r.height + 0.3f, r.z1}});
+    }
+    for (const CorridorRect& c : layout_.corridors) {
+        collision_.add({{c.x0, -0.4f, c.z0}, {c.x1, 0.0f, c.z1}});
+        collision_.add({{c.x0, ceilingH_, c.z0}, {c.x1, ceilingH_ + 0.3f, c.z1}});
+    }
+    for (const WallRun& w : layout_.walls) {
+        std::vector<Span> solid, lintels;
+        splitWall(w, solid, lintels);
+        for (const Span& s : solid) {
+            if (w.alongX) collision_.add({{s.a, 0.0f, w.fixed - t}, {s.b, w.height, w.fixed + t}});
+            else collision_.add({{w.fixed - t, 0.0f, s.a}, {w.fixed + t, w.height, s.b}});
+        }
+        for (const Span& s : lintels) {
+            if (w.alongX) collision_.add({{s.a, 2.2f, w.fixed - t}, {s.b, w.height, w.fixed + t}});
+            else collision_.add({{w.fixed - t, 2.2f, s.a}, {w.fixed + t, w.height, s.b}});
+        }
+    }
+}
+
+bool Level::buildProcedural(const MaterialLibrary& materials, int seed) {
+    (void)materials;
+    procedural_ = true;
+    ceilingH_ = 3.2f;
+
+    std::string reason;
+    bool ok = false;
+    for (int attempt = 0; attempt < 6 && !ok; attempt++) {
+        ok = generateLayout(seed + attempt, layout_, &reason);
+        if (!ok) LOG_WARN("layout seed %d rejected: %s", seed + attempt, reason.c_str());
+    }
+    if (!ok) {
+        LOG_ERROR("procedural generation failed for seed %d", seed);
+        return false;
+    }
+
+    tiles_.clear();
+    int ix0 = (int)std::floor(layout_.boundsMin.x / kTileSize) - 1;
+    int iz0 = (int)std::floor(layout_.boundsMin.y / kTileSize) - 1;
+    int ix1 = (int)std::floor(layout_.boundsMax.x / kTileSize) + 1;
+    int iz1 = (int)std::floor(layout_.boundsMax.y / kTileSize) + 1;
+    for (int iz = iz0; iz <= iz1; iz++) {
+        for (int ix = ix0; ix <= ix1; ix++) {
+            TileChunk tile;
+            tile.ix = ix;
+            tile.iz = iz;
+            tile.centerX = (ix + 0.5f) * kTileSize;
+            tile.centerZ = (iz + 0.5f) * kTileSize;
+            tiles_.push_back(std::move(tile));
+        }
+    }
+
+    addProceduralCollision();
+
+    housings_.clear();
+    fixtures_.clear();
+    int idx = 0;
+    for (const glm::vec3& p : layout_.fixtures) {
+        float r = hash01(seed * 977 + idx * 31);
+        int state = 0;
+        if (r > 0.94f) state = 3;
+        else if (r > 0.82f) state = 2;
+        else if (r > 0.64f) state = 1;
+        addFixture(housings_, p.x, p.z, state, hash01(seed + idx * 7));
+        idx++;
+    }
+    housingMesh_ = housings_.build();
+
+    doors_.clear();
+    idx = 0;
+    for (const WallRun& w : layout_.walls) {
+        for (const ::Opening& o : w.openings) {
+            idx++;
+            if (hash01(seed * 131 + idx * 17) > 0.38f) continue;
+            Door d;
+            d.width = o.b - o.a;
+            d.height = 2.15f;
+            if (w.alongX) {
+                d.hinge = glm::vec3(o.a, 0.0f, w.fixed);
+                d.baseAngle = 0.0f;
+            } else {
+                d.hinge = glm::vec3(w.fixed, 0.0f, o.a);
+                d.baseAngle = glm::radians(-90.0f);
+            }
+            d.angle = d.baseAngle;
+            d.targetAngle = d.baseAngle;
+            d.openSign = (hash01(seed + idx) > 0.5f) ? 1.0f : -1.0f;
+            d.name = "DOOR";
+            d.collisionIndex = (int)collision_.boxes().size();
+            collision_.add({{d.hinge.x - 0.06f, 0.0f, d.hinge.z - 0.06f},
+                            {d.hinge.x + 0.06f, d.height, d.hinge.z + 0.06f}});
+            updateDoorCollision(d);
+            doors_.push_back(d);
+        }
+    }
+
+    inspectables_.clear();
+    auto addNote = [&](const RoomRect& r, const char* title, const char* body) {
+        Inspectable note;
+        note.position = glm::vec3(r.x0 + 0.14f, 1.45f, (r.z0 + r.z1) * 0.5f);
+        note.normal = glm::vec3(1.0f, 0.0f, 0.0f);
+        note.prompt = "READ NOTE";
+        note.title = title;
+        note.body = body;
+        note.collisionIndex = (int)collision_.boxes().size();
+        collision_.add({{note.position.x - 0.03f, note.position.y - 0.16f, note.position.z - 0.12f},
+                        {note.position.x + 0.03f, note.position.y + 0.16f, note.position.z + 0.12f}});
+        inspectables_.push_back(note);
+    };
+    addNote(layout_.rooms[layout_.spawnRoom], "MAINTENANCE NOTE",
+            "PANEL 4 KEEPS TRIPPING. DO NOT RESET IT.\n\nWe are not the ones turning the lights off.");
+    addNote(layout_.rooms[layout_.exitRoom], "STAFF NOTICE",
+            "If you can hear the buzzing stop, stand still and count to ten.");
+
+    spawnPos_ = layout_.spawn;
+    spawnYaw_ = layout_.spawnYaw;
+
+    streamTiles(spawnPos_, false);
+    LOG_INFO("procedural level: %s", layoutSummary(layout_).c_str());
+    LOG_INFO("streaming: %zu tiles of %.0f m, build within %.0f m, unload beyond %.0f m", tiles_.size(),
+             kTileSize, streamRadius_, unloadRadius_);
+    return true;
 }

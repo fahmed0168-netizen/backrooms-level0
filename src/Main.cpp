@@ -1,6 +1,7 @@
 #include "Core/Log.h"
 #include "Core/Platform.h"
 #include "Game/Game.h"
+#include "Game/Settings.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -25,6 +26,7 @@ struct Args {
     bool menu = true;
     bool fullscreen = false;
     bool selfTest = false;
+    std::string levelMode = "fixed";
 };
 
 Args parseArgs(int argc, char** argv) {
@@ -42,6 +44,7 @@ Args parseArgs(int argc, char** argv) {
         else if (arg == "--play") a.menu = false;
         else if (arg == "--fullscreen") a.fullscreen = true;
         else if (arg == "--selftest") a.selfTest = true;
+        else if (arg == "--level") a.levelMode = next("fixed");
     }
     return a;
 }
@@ -83,9 +86,18 @@ int runGame(int argc, char** argv) {
 
     LOG_INFO("build: %s %s", __DATE__, __TIME__);
 
+    Settings saved;
+    saved.load("configs/settings.cfg");
+    saved.load("settings.cfg");
+
     PlatformConfig cfg;
+    cfg.width = saved.width;
+    cfg.height = saved.height;
+    cfg.fullscreen = saved.fullscreen;
+    cfg.vsync = saved.vsync;
     if (args.width > 0) cfg.width = args.width;
     if (args.height > 0) cfg.height = args.height;
+    if (args.fullscreen) cfg.fullscreen = true;
     cfg.headless = args.headless;
     cfg.title = "THE BACKROOMS: LEVEL 0";
 
@@ -111,6 +123,7 @@ int runGame(int argc, char** argv) {
     options.shotDir = args.shotDir;
     options.seed = args.seed;
     options.startInMenu = args.menu;
+    options.fixedLevel = (args.levelMode == "fixed");
 
     Game game;
     if (!game.init(platform, options)) {

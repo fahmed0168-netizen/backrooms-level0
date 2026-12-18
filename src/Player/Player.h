@@ -21,7 +21,7 @@ struct PlayerConfig {
     float crouchEye = 1.02f;
     float radius = 0.30f;
     float fov = 74.0f;
-    float sprintFov = 79.0f;
+    float sprintFov = 76.5f;
 };
 
 class Player {
@@ -31,7 +31,17 @@ public:
     const PlayerConfig& config() const { return cfg_; }
 
     void spawn(const glm::vec3& position, float yaw);
+    // Mouse look is applied once per rendered frame so it never depends on how
+    // many fixed steps that frame ran.
+    void applyLook(float mouseDX, float mouseDY, bool inputEnabled);
     void update(float dt, const InputState& input, const CollisionWorld& world, bool inputEnabled);
+    void step(float dt, const InputState& input, const CollisionWorld& world, bool inputEnabled);
+
+    // Camera for rendering: interpolated between the last two fixed steps.
+    glm::vec3 eyePositionAt(float alpha) const;
+    glm::mat4 viewMatrixAt(float alpha) const;
+    float fovAt(float alpha) const { return prevFov_ + (fovCurrent_ - prevFov_) * alpha; }
+    float yawAt(float alpha) const;
 
     glm::vec3 position() const { return position_; }
     glm::vec3 eyePosition() const { return eye_; }
@@ -75,4 +85,9 @@ private:
     int lastStepIndex_ = 0;
     float fallSpeed_ = 0.0f;
     float timeSinceStep_ = 0.0f;
+
+    // Previous fixed-step state, used to interpolate the rendered camera.
+    glm::vec3 prevEye_{0.0f};
+    float prevYaw_ = 0.0f, prevPitch_ = 0.0f, prevFov_ = 74.0f, prevRoll_ = 0.0f;
+    static float shortestAngle(float from, float to);
 };

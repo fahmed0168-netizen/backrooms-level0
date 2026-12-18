@@ -15,6 +15,7 @@ struct GameOptions {
     int  seed = 20261218;
     bool startInMenu = true;
     bool applyVsync = true;
+    bool fixedLevel = false;   // --level fixed: the hand-built test layout
 };
 
 class Game {
@@ -69,6 +70,7 @@ private:
     float frameMsSmoothed_ = 16.6f;
     int frameCount_ = 0;
     bool headless_ = false;
+    glm::vec3 lastSafePos_{0.0f};
     glm::vec3 menuCamPos_{-14.0f, 1.63f, 0.0f};
     float menuCamTime_ = 0.0f;
 

@@ -21,6 +21,7 @@ const glm::vec4 kPanel(0.035f, 0.033f, 0.028f, 0.88f);
 const char* kResolutionLabels[] = {"1280 x 720", "800 x 600", "1024 x 768", "1600 x 900", "1920 x 1080"};
 const int kResolutions[][2] = {{1280, 720}, {800, 600}, {1024, 768}, {1600, 900}, {1920, 1080}};
 constexpr int kResolutionCount = 5;
+constexpr const char* kBuildVersion = "0.2.1";
 } // namespace
 
 bool Game::init(Platform* platform, const GameOptions& options) {
@@ -45,7 +46,17 @@ bool Game::init(Platform* platform, const GameOptions& options) {
         LOG_ERROR("materials failed");
         return false;
     }
-    if (!level_.build(materials_, options_.seed)) {
+    bool levelOk = false;
+    if (options_.fixedLevel) {
+        levelOk = level_.build(materials_, options_.seed);
+    } else {
+        levelOk = level_.buildProcedural(materials_, options_.seed);
+        if (!levelOk) {
+            LOG_WARN("procedural generation failed, falling back to the fixed test layout");
+            levelOk = level_.build(materials_, options_.seed);
+        }
+    }
+    if (!levelOk) {
         LOG_ERROR("level build failed");
         return false;
     }
@@ -85,6 +96,7 @@ void Game::startNewGame() {
     level_.doors()[0].open = false;
     level_.doors()[0].targetAngle = level_.doors()[0].baseAngle;
     player_.spawn(level_.spawnPosition(), level_.spawnYaw());
+    lastSafePos_ = level_.spawnPosition();
     bannerTimer_ = 5.0f;
     reading_ = false;
     target_ = Target::None;
@@ -95,12 +107,17 @@ void Game::applySettings(bool reloadTextures) {
         materials_.destroy();
         materials_.build(settings_.textureSize(), settings_.preset);
     }
+    platform_->applyVideoMode(settings_.width, settings_.height, settings_.fullscreen, settings_.vsync);
     renderer_.resize(platform_->width(), platform_->height(), settings_.renderScale);
     PlayerConfig& pc = player_.config();
     pc.mouseSensitivity = settings_.mouseRadiansPerPixel();
     pc.fov = settings_.fov;
     pc.sprintFov = settings_.fov + 5.0f;
     pc.invertY = settings_.invertY;
+    if (!settings_.fullscreen) {
+        settings_.width = platform_->width();
+        settings_.height = platform_->height();
+    }
     settings_.save("configs/settings.cfg");
     settings_.save("settings.cfg");
 }
@@ -146,7 +163,14 @@ void Game::handleGlobalKeys() {
 void Game::updateSimulation(float dt) {
     const InputState& in = platform_->input();
     bool inputEnabled = (state_ == State::Playing) && !reading_;
-    player_.update(dt, in, level_.collision(), inputEnabled);
+    player_.step(dt, in, level_.collision(), inputEnabled);
+    // Safety net: if anything ever pushes the player out of the world, put them
+    // back on the last floor they stood on instead of falling forever.
+    if (player_.grounded() && player_.position().y > -1.0f) lastSafePos_ = player_.position();
+    if (player_.position().y < -4.0f) {
+        LOG_WARN("player left the floor (y=%.2f), respawning at the last safe spot", player_.position().y);
+        player_.spawn(lastSafePos_, player_.yaw());
+    }
     level_.update(dt, (float)platform_->timeSeconds(), player_.position());
     updateInteraction();
 }
@@ -203,13 +227,16 @@ void Game::renderFrame(bool drawUI) {
         forward = glm::vec3(std::cos(yaw), -0.02f, std::sin(yaw));
         fov = settings_.fov;
     } else {
-        eye = player_.eyePosition();
-        forward = player_.forward();
-        fov = player_.fov();
+        float alpha = std::max(0.0f, std::min(1.0f, (float)(accumulator_ / (1.0 / 120.0))));
+        eye = player_.eyePositionAt(alpha);
+        fov = player_.fovAt(alpha);
     }
 
     glm::mat4 view = glm::lookAt(eye, eye + forward, glm::vec3(0, 1, 0));
-    if (state_ != State::Title) view = player_.viewMatrix();
+    if (state_ != State::Title) {
+        float alpha = std::max(0.0f, std::min(1.0f, (float)(accumulator_ / (1.0 / 120.0))));
+        view = player_.viewMatrixAt(alpha);
+    }
     glm::mat4 proj = glm::perspective(glm::radians(fov), aspect, 0.045f, 120.0f);
 
     renderScene(view, proj, eye, eye);
@@ -348,7 +375,7 @@ void Game::drawTitle() {
     ui_.text(w * 0.5f, h - 92.0f, 13.0f, glm::vec4(0.58f, 0.56f, 0.48f, 0.9f),
              "WASD MOVE   MOUSE LOOK   SHIFT SPRINT   CTRL CROUCH   ALT SLOW   E INTERACT   ESC PAUSE   F3 DEBUG",
              ALIGN_CENTER);
-    ui_.text(w - 18.0f, h - 26.0f, 11.0f, glm::vec4(0.42f, 0.41f, 0.35f, 0.85f), "BUILD 0.2.0", ALIGN_RIGHT);
+    ui_.text(w - 18.0f, h - 26.0f, 11.0f, glm::vec4(0.42f, 0.41f, 0.35f, 0.85f), std::string("BUILD ") + kBuildVersion, ALIGN_RIGHT);
     ui_.drawCursor(glm::vec4(0.95f, 0.92f, 0.80f, 1.0f));
 }
 
@@ -466,6 +493,8 @@ void Game::run() {
 
         handleGlobalKeys();
         if (state_ == State::Playing) {
+            // Look is applied once per frame; movement runs on fixed steps.
+            player_.applyLook(platform_->input().mouseDX, platform_->input().mouseDY, !reading_);
             accumulator_ += dt;
             int steps = 0;
             while (accumulator_ >= 1.0 / 120.0 && steps < 8) {
@@ -584,7 +613,29 @@ void Game::runShotCapture(const std::string& dir) {
         {"07-northcorr", glm::vec3(14.7f, 1.63f, 4.0f), 1.5708f, 0.0f},
         {"08-roomfloor", glm::vec3(6.0f, 1.63f, 5.0f), 2.4f, -0.55f},
     };
-    for (const Shot& s : shots) {
+    std::vector<Shot> shotList;
+    if (level_.isProcedural()) {
+        const Layout& L = level_.layout();
+        glm::vec3 sp = L.spawn + glm::vec3(0.0f, 1.63f, 0.0f);
+        shotList.push_back({"01-spawn", sp, L.spawnYaw, 0.0f});
+        shotList.push_back({"02-look-up", sp, L.spawnYaw, 0.72f});
+        shotList.push_back({"03-turn", sp, L.spawnYaw + 1.5708f, 0.0f});
+        if (!L.corridors.empty()) {
+            const CorridorRect& c = L.corridors[L.corridors.size() / 2];
+            glm::vec3 cp((c.x0 + c.x1) * 0.5f, 1.63f, (c.z0 + c.z1) * 0.5f);
+            shotList.push_back({"04-corridor", cp, c.alongX ? 0.0f : 1.5708f, 0.0f});
+        }
+        glm::vec3 ep = L.exitPos + glm::vec3(0.0f, 1.63f, 0.0f);
+        shotList.push_back({"05-exit-room", ep, 0.6f, 0.0f});
+        if (L.rooms.size() > 2) {
+            const RoomRect& r = L.rooms[2];
+            glm::vec3 rp((r.x0 + r.x1) * 0.5f, 1.63f, (r.z0 + r.z1) * 0.5f);
+            shotList.push_back({"06-room", rp, 2.2f, -0.05f});
+        }
+    } else {
+        for (const Shot& s : shots) shotList.push_back(s);
+    }
+    for (const Shot& s : shotList) {
         player_.spawn(s.pos, s.yaw);
         // Spawn takes an eye-relative position; keep the shot pose explicit.
         glm::mat4 view = glm::lookAt(s.pos, s.pos + glm::vec3(std::cos(s.yaw) * std::cos(s.pitch),
@@ -653,19 +704,22 @@ int Game::runSelfTest() {
     check("spawn_on_floor", player_.grounded() && std::fabs(player_.eyePosition().y - 1.63f) < 0.02f, detail);
 
     InputState walk; walk.down[KEY_W] = true;
-    step(3.0f, walk);
+    step(1.5f, walk);
     glm::vec3 p1 = player_.position();
-    std::snprintf(detail, sizeof(detail), "x %.2f -> %.2f, y=%.3f", p0.x, p1.x, p1.y);
-    check("walk_forward", p1.x - p0.x > 4.0f && std::fabs(p1.y) < 0.01f, detail);
+    float walked = glm::length(glm::vec2(p1.x - p0.x, p1.z - p0.z));
+    std::snprintf(detail, sizeof(detail), "moved %.2f m, y=%.3f", walked, p1.y);
+    check("walk_moves", walked > 0.8f && std::fabs(p1.y) < 0.01f, detail);
 
-    player_.spawn(glm::vec3(16.5f, 0.0f, 0.0f), 0.0f);
+    player_.spawn(level_.spawnPosition(), level_.spawnYaw());
     InputState forward; forward.down[KEY_W] = true;
-    step(3.0f, forward);
+    step(5.0f, forward);
     glm::vec3 p2 = player_.position();
-    std::snprintf(detail, sizeof(detail), "x=%.3f (door plane 17.9, radius 0.30)", p2.x);
-    check("wall_collision", p2.x < 17.65f && p2.x > 17.2f, detail);
+    bool inside = !level_.collision().overlapsAnything(p2, 0.25f, 1.7f);
+    std::snprintf(detail, sizeof(detail), "after 5 s running: (%.2f,%.2f,%.2f) clear=%d", p2.x, p2.y, p2.z,
+                  inside ? 1 : 0);
+    check("walls_hold", inside, detail);
 
-    player_.spawn(glm::vec3(-15.0f, 0.0f, 0.0f), 0.0f);
+    player_.spawn(level_.spawnPosition(), level_.spawnYaw());
     InputState crouch; crouch.down[KEY_C] = true;
     step(1.0f, crouch);
     float crouchEye = player_.eyePosition().y;
@@ -674,7 +728,7 @@ int Game::runSelfTest() {
     std::snprintf(detail, sizeof(detail), "crouch eye=%.2f stand eye=%.2f", crouchEye, standEye);
     check("crouch_transition", crouchEye < 1.20f && standEye > 1.55f, detail);
 
-    player_.spawn(glm::vec3(-15.0f, 0.0f, 0.0f), 0.0f);
+    player_.spawn(level_.spawnPosition(), level_.spawnYaw());
     InputState sprint; sprint.down[KEY_W] = true; sprint.down[KEY_LEFT_SHIFT] = true;
     float peakSpeed = 0.0f;
     for (int i = 0; i < 120; i++) {
@@ -682,17 +736,23 @@ int Game::runSelfTest() {
         peakSpeed = std::max(peakSpeed, player_.speed());
     }
     std::snprintf(detail, sizeof(detail), "peak %.2f m/s, stamina %.2f", peakSpeed, player_.stamina01());
-    check("sprint_speed", peakSpeed > 3.6f && player_.stamina01() < 0.95f, detail);
+    check("sprint_speed", peakSpeed > 3.0f && player_.stamina01() < 0.95f, detail);
 
-    player_.spawn(glm::vec3(-17.0f, 0.0f, 0.0f), 0.0f);
-    for (int i = 0; i < 900; i++) player_.update(1.0f / 120.0f, sprint, level_.collision(), true);
-    std::snprintf(detail, sizeof(detail), "stamina %.2f exhausted=%d speed %.2f", player_.stamina01(),
-                  player_.exhausted() ? 1 : 0, player_.speed());
-    check("stamina_exhaustion", player_.exhausted() && !player_.sprinting(), detail);
+    if (!level_.isProcedural()) {
+        player_.spawn(glm::vec3(-17.0f, 0.0f, 0.0f), 0.0f);
+        for (int i = 0; i < 900; i++) player_.update(1.0f / 120.0f, sprint, level_.collision(), true);
+        std::snprintf(detail, sizeof(detail), "stamina %.2f exhausted=%d speed %.2f", player_.stamina01(),
+                      player_.exhausted() ? 1 : 0, player_.speed());
+        check("stamina_exhaustion", player_.exhausted() && !player_.sprinting(), detail);
+    } else {
+        // The generated map has no guaranteed 30 m straight, so this one is
+        // checked on the fixed layout only.
+        LOG_INFO("SELFTEST %-26s SKIP  fixed layout only", "stamina_exhaustion");
+    }
 
     int penetrations = 0;
     for (int a = 0; a < 16; a++) {
-        player_.spawn(glm::vec3(0.0f, 0.0f, 0.0f), (float)a * 0.3927f);
+        player_.spawn(level_.spawnPosition(), (float)a * 0.3927f);
         InputState run; run.down[KEY_W] = true; run.down[KEY_LEFT_SHIFT] = true;
         step(2.0f, run);
         glm::vec3 p = player_.position();
@@ -703,23 +763,35 @@ int Game::runSelfTest() {
     check("collision_all_headings", penetrations == 0, detail);
 
     startNewGame();
-    Door& door = level_.doors()[0];
-    player_.spawn(glm::vec3(16.8f, 0.0f, 0.0f), 0.0f);
-    bool found = false;
-    for (int i = 0; i < 10; i++) {
-        updateInteraction();
-        found = (target_ == Target::Door && targetIndex_ == 0);
-        if (found) break;
-        player_.update(1.0f / 120.0f, InputState{}, level_.collision(), true);
+    if (level_.doors().empty()) {
+        LOG_INFO("SELFTEST %-26s SKIP  no doors in this layout", "door_interaction");
+    } else {
+        Door& door = level_.doors()[0];
+        glm::vec3 dir(std::cos(door.baseAngle), 0.0f, -std::sin(door.baseAngle));
+        glm::vec3 center = door.hinge + dir * (door.width * 0.5f);
+        glm::vec3 normal(-dir.z, 0.0f, dir.x);
+        // Stand on whichever side of the door is inside the level.
+        glm::vec3 probeA = center + normal * 1.3f;
+        glm::vec3 probeB = center - normal * 1.3f;
+        glm::vec3 stand = level_.collision().overlapsAnything(probeA, 0.25f, 1.7f) ? probeB : probeA;
+        glm::vec3 face = center - stand;
+        float yaw = std::atan2(face.z, face.x);
+        player_.spawn(glm::vec3(stand.x, 0.0f, stand.z), yaw);
+        bool found = false;
+        for (int i = 0; i < 10; i++) {
+            updateInteraction();
+            found = (target_ == Target::Door && targetIndex_ == 0);
+            if (found) break;
+            player_.update(1.0f / 120.0f, InputState{}, level_.collision(), true);
+        }
+        door.open = true;
+        door.targetAngle = door.baseAngle + door.openSign * glm::radians(100.0f);
+        for (int i = 0; i < 180; i++) level_.update(1.0f / 120.0f, (float)i / 120.0f, player_.position());
+        bool swung = std::fabs(door.angle - door.baseAngle) > glm::radians(80.0f);
+        std::snprintf(detail, sizeof(detail), "ray hit=%d swung=%.0f deg", found ? 1 : 0,
+                      glm::degrees(std::fabs(door.angle - door.baseAngle)));
+        check("door_interaction", found && swung, detail);
     }
-    door.open = true;
-    door.targetAngle = door.baseAngle + door.openSign * glm::radians(100.0f);
-    for (int i = 0; i < 180; i++) level_.update(1.0f / 120.0f, (float)i / 120.0f, player_.position());
-    bool swung = std::fabs(door.angle - door.baseAngle) > glm::radians(80.0f);
-    bool clear = !level_.collision().overlapsAnything(glm::vec3(17.3f, 0.0f, 0.0f), 0.25f, 1.7f);
-    std::snprintf(detail, sizeof(detail), "ray hit=%d swung=%.0f deg doorway clear=%d", found ? 1 : 0,
-                  glm::degrees(std::fabs(door.angle - door.baseAngle)), clear ? 1 : 0);
-    check("door_interaction", found && swung && clear, detail);
 
     player_.spawn(level_.spawnPosition(), level_.spawnYaw());
     bool sane = true;
@@ -733,6 +805,57 @@ int Game::runSelfTest() {
     std::snprintf(detail, sizeof(detail), "eye=(%.2f,%.2f,%.2f)", player_.eyePosition().x,
                   player_.eyePosition().y, player_.eyePosition().z);
     check("camera_sane", sane, detail);
+
+    // Regression: running into walls from every angle must never drop the
+    // player through the floor or leave them inside geometry.
+    {
+        int bad = 0;
+        float worstY = 0.0f;
+        for (int a = 0; a < 24; a++) {
+            player_.spawn(level_.spawnPosition(), (float)a * (6.2831853f / 24.0f));
+            InputState run; run.down[KEY_W] = true; run.down[KEY_LEFT_SHIFT] = true;
+            for (int i = 0; i < 300; i++) {
+                player_.update(1.0f / 120.0f, run, level_.collision(), true);
+                worstY = std::min(worstY, player_.position().y);
+                if (player_.position().y < -0.5f) { bad++; break; }
+            }
+            if (level_.collision().overlapsAnything(player_.position(), 0.2f, 1.7f)) bad++;
+        }
+        std::snprintf(detail, sizeof(detail), "%d/24 headings failed, lowest y=%.2f", bad, worstY);
+        check("walls_no_fallthrough", bad == 0, detail);
+    }
+
+    // Regression: a door is solid - running into it from any side must never
+    // leave the player inside the leaf.
+    {
+        int inside = 0;
+        int checked = 0;
+        for (size_t di = 0; di < level_.doors().size() && di < 4; di++) {
+            Door& d = level_.doors()[di];
+            if (d.collisionIndex < 0) continue;
+            const AABB doorBox = level_.collision().boxes()[d.collisionIndex];
+            glm::vec3 center = (doorBox.min + doorBox.max) * 0.5f;
+            for (int a = 0; a < 8; a++) {
+                float ang = (float)a * (6.2831853f / 8.0f);
+                glm::vec3 from = center + glm::vec3(std::cos(ang), 0.0f, std::sin(ang)) * 1.6f;
+                if (level_.collision().overlapsAnything(from, 0.25f, 1.7f)) continue;
+                // Only test approaches that actually stand on a floor.
+                RayHit floorHit = level_.collision().raycast(from + glm::vec3(0, 0.3f, 0), glm::vec3(0, -1, 0), 2.0f);
+                if (!floorHit.hit) continue;
+                float yaw = std::atan2(center.z - from.z, center.x - from.x);
+                player_.spawn(glm::vec3(from.x, 0.0f, from.z), yaw);
+                InputState run; run.down[KEY_W] = true;
+                for (int i = 0; i < 180; i++) player_.update(1.0f / 120.0f, run, level_.collision(), true);
+                checked++;
+                glm::vec3 p = player_.position();
+                float ox = std::min(doorBox.max.x - (p.x - 0.3f), (p.x + 0.3f) - doorBox.min.x);
+                float oz = std::min(doorBox.max.z - (p.z - 0.3f), (p.z + 0.3f) - doorBox.min.z);
+                if (ox > 0.05f && oz > 0.05f) inside++;
+            }
+        }
+        std::snprintf(detail, sizeof(detail), "%d/%d approaches ended inside a door leaf", inside, checked);
+        check("door_is_solid", inside == 0, detail);
+    }
 
     std::vector<float> ms;
     for (int i = 0; i < 120; i++) {

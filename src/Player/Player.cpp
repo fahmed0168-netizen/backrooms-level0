@@ -23,6 +23,11 @@ void Player::spawn(const glm::vec3& position, float yaw) {
     exhausted_ = false;
     fovCurrent_ = cfg_.fov;
     eye_ = position_ + glm::vec3(0.0f, eyeHeight_, 0.0f);
+    prevEye_ = eye_;
+    prevYaw_ = yaw_;
+    prevPitch_ = pitch_;
+    prevFov_ = fovCurrent_;
+    prevRoll_ = 0.0f;
 }
 
 glm::vec3 Player::forward() const {
@@ -42,17 +47,52 @@ glm::mat4 Player::viewMatrix() const {
     return glm::lookAt(eye_, eye_ + f, rolledUp);
 }
 
-void Player::update(float dt, const InputState& in, const CollisionWorld& world, bool inputEnabled) {
-    if (dt <= 0.0f) return;
+float Player::shortestAngle(float from, float to) {
+    float d = to - from;
+    while (d > kPi) d -= 2.0f * kPi;
+    while (d < -kPi) d += 2.0f * kPi;
+    return d;
+}
 
-    if (inputEnabled) {
-        float sens = cfg_.mouseSensitivity;
-        yaw_ += in.mouseDX * sens;
-        float pitchDelta = in.mouseDY * sens * (cfg_.invertY ? 1.0f : -1.0f);
-        pitch_ = std::max(-1.53f, std::min(1.53f, pitch_ + pitchDelta));
-        if (yaw_ > kPi) yaw_ -= 2.0f * kPi;
-        if (yaw_ < -kPi) yaw_ += 2.0f * kPi;
-    }
+void Player::applyLook(float mouseDX, float mouseDY, bool inputEnabled) {
+    if (!inputEnabled) return;
+    float sens = cfg_.mouseSensitivity;
+    yaw_ += mouseDX * sens;
+    float pitchDelta = mouseDY * sens * (cfg_.invertY ? 1.0f : -1.0f);
+    pitch_ = std::max(-1.53f, std::min(1.53f, pitch_ + pitchDelta));
+    if (yaw_ > kPi) yaw_ -= 2.0f * kPi;
+    if (yaw_ < -kPi) yaw_ += 2.0f * kPi;
+}
+
+void Player::update(float dt, const InputState& in, const CollisionWorld& world, bool inputEnabled) {
+    applyLook(in.mouseDX, in.mouseDY, inputEnabled);
+    step(dt, in, world, inputEnabled);
+}
+
+float Player::yawAt(float alpha) const { return prevYaw_ + shortestAngle(prevYaw_, yaw_) * alpha; }
+
+glm::vec3 Player::eyePositionAt(float alpha) const { return glm::mix(prevEye_, eye_, alpha); }
+
+glm::mat4 Player::viewMatrixAt(float alpha) const {
+    float yaw = yawAt(alpha);
+    float pitch = prevPitch_ + (pitch_ - prevPitch_) * alpha;
+    float roll = prevRoll_ + (roll_ - prevRoll_) * alpha;
+    float cp = std::cos(pitch), sp = std::sin(pitch);
+    glm::vec3 f(std::cos(yaw) * cp, sp, std::sin(yaw) * cp);
+    glm::vec3 up(0.0f, 1.0f, 0.0f);
+    glm::vec3 right = glm::normalize(glm::cross(f, up));
+    glm::vec3 rolledUp = up * std::cos(roll) + right * std::sin(roll);
+    glm::vec3 eye = eyePositionAt(alpha);
+    return glm::lookAt(eye, eye + f, rolledUp);
+}
+
+void Player::step(float dt, const InputState& in, const CollisionWorld& world, bool inputEnabled) {
+    if (dt <= 0.0f) return;
+    prevEye_ = eye_;
+    prevYaw_ = yaw_;
+    prevPitch_ = pitch_;
+    prevFov_ = fovCurrent_;
+    prevRoll_ = roll_;
 
     float forwardInput = 0.0f, strafeInput = 0.0f;
     bool wantSprint = false, wantCrouch = false, wantSlow = false;
@@ -122,7 +162,16 @@ void Player::update(float dt, const InputState& in, const CollisionWorld& world,
 
     glm::vec3 move = velocity_ * dt;
     float verticalBefore = velocity_.y;
-    MoveResult res = world.move(position_, cfg_.radius, height, move, 0.28f);
+    // Substep so a low frame rate can never tunnel through a wall.
+    const float maxStep = 0.08f;
+    int substeps = (int)std::ceil(glm::length(move) / maxStep);
+    substeps = std::max(1, std::min(substeps, 8));
+    glm::vec3 stepMove = move / (float)substeps;
+    MoveResult res;
+    res.position = position_;
+    for (int i = 0; i < substeps; i++) {
+        res = world.move(res.position, cfg_.radius, height, stepMove, 0.28f);
+    }
     if (res.grounded && !grounded_ && verticalBefore < -1.5f) {
         landOffset_ = std::max(-0.075f, -0.012f * std::fabs(verticalBefore));
         fallSpeed_ = verticalBefore;
@@ -141,9 +190,9 @@ void Player::update(float dt, const InputState& in, const CollisionWorld& world,
     float horizSpeed = glm::length(glm::vec2(velocity_.x, velocity_.z));
     float speed01 = std::min(1.0f, horizSpeed / cfg_.sprintSpeed);
     if (grounded_ && horizSpeed > 0.15f) {
-        float rate = 1.45f + 1.1f * speed01;
+        float rate = 1.30f + 0.85f * speed01;
         bobPhase_ += dt * rate * 2.0f * kPi;
-        float amp = glm::mix(0.012f, 0.030f, speed01) * glm::mix(1.0f, 0.45f, crouchAmount_);
+        float amp = glm::mix(0.009f, 0.020f, speed01) * glm::mix(1.0f, 0.45f, crouchAmount_);
         bobOffsetY_ = std::sin(bobPhase_ * 2.0f) * amp;
         bobOffsetX_ = std::sin(bobPhase_) * amp * 0.55f;
         int stepIndex = (int)std::floor(bobPhase_ / kPi);
@@ -158,13 +207,13 @@ void Player::update(float dt, const InputState& in, const CollisionWorld& world,
     }
 
     landOffset_ = damp(landOffset_, 0.0f, 7.0f, dt);
-    float rollTarget = -strafeSmoothed_ * 0.012f + glm::clamp(horizSpeed * 0.0015f, 0.0f, 0.004f);
+    float rollTarget = -strafeSmoothed_ * 0.008f + glm::clamp(horizSpeed * 0.0010f, 0.0f, 0.0025f);
     roll_ = damp(roll_, rollTarget, 6.0f, dt);
 
     float fovTarget = cfg_.fov;
     if (sprinting_) fovTarget = cfg_.sprintFov;
     else if (crouchAmount_ > 0.6f) fovTarget = cfg_.fov - 2.0f;
-    fovCurrent_ = damp(fovCurrent_, fovTarget, 5.0f, dt);
+    fovCurrent_ = damp(fovCurrent_, fovTarget, 3.0f, dt);
 
     glm::vec3 right(std::cos(yaw_ + kPi * 0.5f), 0.0f, std::sin(yaw_ + kPi * 0.5f));
     eye_ = position_ + glm::vec3(0.0f, eyeHeight_ + bobOffsetY_ + landOffset_, 0.0f) + right * bobOffsetX_;

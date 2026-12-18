@@ -48,18 +48,18 @@ void GeometryBuilder::addBox(const glm::vec3& mn, const glm::vec3& mx, float uv,
     if (collide) collisions_.push_back({mn, mx});
 }
 
-void GeometryBuilder::addFloor(float x0, float z0, float x1, float z1, float y, float uv) {
+void GeometryBuilder::addFloor(float x0, float z0, float x1, float z1, float y, float uv, bool collide) {
     const float s = 1.0f / uv;
     quad({x0, y, z1}, {x1, y, z1}, {x1, y, z0}, {x0, y, z0}, {0, 1, 0},
          {x0 * s, z1 * s}, {x1 * s, z1 * s}, {x1 * s, z0 * s}, {x0 * s, z0 * s});
-    collisions_.push_back({{x0, y - 0.4f, z0}, {x1, y, z1}});
+    if (collide) collisions_.push_back({{x0, y - 0.4f, z0}, {x1, y, z1}});
 }
 
-void GeometryBuilder::addCeiling(float x0, float z0, float x1, float z1, float y, float uv) {
+void GeometryBuilder::addCeiling(float x0, float z0, float x1, float z1, float y, float uv, bool collide) {
     const float s = 1.0f / uv;
     quad({x0, y, z0}, {x1, y, z0}, {x1, y, z1}, {x0, y, z1}, {0, -1, 0},
          {x0 * s, z0 * s}, {x1 * s, z0 * s}, {x1 * s, z1 * s}, {x0 * s, z1 * s});
-    collisions_.push_back({{x0, y, z0}, {x1, y + 0.3f, z1}});
+    if (collide) collisions_.push_back({{x0, y, z0}, {x1, y + 0.3f, z1}});
 }
 
 void GeometryBuilder::addWallX(float x0, float x1, float z, float y0, float y1, float thickness, float uv, bool collide) {

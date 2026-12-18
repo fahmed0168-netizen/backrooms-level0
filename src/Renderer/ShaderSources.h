@@ -110,6 +110,10 @@ void main() {
     color = acesFilm(color * uExposure);
     color = pow(color, vec3(1.0 / 2.2));
 
+    // One-LSB dither: kills banding in the fog gradients on 8-bit output.
+    float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+    color += dither / 255.0;
+
     // Subtle vignette keeps the eye in the corridor.
     vec2 ndc = gl_FragCoord.xy / uResolution * 2.0 - 1.0;
     float vig = 1.0 - 0.22 * dot(ndc, ndc) * 0.5;
