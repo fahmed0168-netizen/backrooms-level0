@@ -46,6 +46,29 @@ bool Game::init(Platform* platform, const GameOptions& options) {
         LOG_ERROR("materials failed");
         return false;
     }
+
+    // Audio: real recordings from the audio folder beside the executable.
+    if (!headless_) {
+        audio_.init();
+        if (audio_.available()) {
+            const char* names[] = {"step_cloth1", "step_cloth2", "step_cloth3", "step_cloth4",
+                                   "step_lth1", "step_lth2", "step_lth33", "step_lth4",
+                                   "01-footstep_0", "02-footstep", "03-footstep", "04-footstep"};
+            for (const char* n : names) {
+                int id = audio_.load(std::string("audio/") + n + ".wav");
+                if (id < 0) id = audio_.load(std::string("../assets/audio/") + n + ".wav");
+                if (id >= 0) stepSounds_.push_back(id);
+            }
+            LOG_INFO("audio: %d footsteps loaded", (int)stepSounds_.size());
+            player_.onFootstep = [this](float speed01, bool crouched) {
+                if (stepSounds_.empty()) return;
+                int pick = (int)(footstepCursor_++ % stepSounds_.size());
+                float gain = (crouched ? 0.16f : 0.30f) * (0.55f + 0.45f * speed01);
+                float pitch = 0.92f + 0.16f * (float)(footstepCursor_ % 7) / 7.0f;
+                audio_.playAt(stepSounds_[(size_t)pick], glm::vec3(0.0f), gain, pitch, true);
+            };
+        }
+    }
     bool levelOk = false;
     if (options_.fixedLevel) {
         levelOk = level_.build(materials_, options_.seed);
@@ -93,6 +116,7 @@ void Game::shutdown() {
 }
 
 void Game::startNewGame() {
+    audio_.setListener(player_.eyePosition(), player_.flatForward(), glm::vec3(0, 1, 0));
     level_.doors()[0].open = false;
     level_.doors()[0].targetAngle = level_.doors()[0].baseAngle;
     player_.spawn(level_.spawnPosition(), level_.spawnYaw());
@@ -676,6 +700,7 @@ void Game::runShotCapture(const std::string& dir) {
         {"08-roomfloor", glm::vec3(6.0f, 1.63f, 5.0f), 2.4f, -0.55f},
     };
     std::vector<Shot> shotList;
+
     if (level_.isProcedural()) {
         const Layout& L = level_.layout();
         glm::vec3 sp = L.spawn + glm::vec3(0.0f, 1.63f, 0.0f);
@@ -770,6 +795,23 @@ int Game::runSelfTest() {
     std::snprintf(detail, sizeof(detail), "pos=(%.2f,%.2f,%.2f) eye=%.2f grounded=%d", p0.x, p0.y, p0.z,
                   player_.eyePosition().y, player_.grounded() ? 1 : 0);
     check("spawn_on_floor", player_.grounded() && std::fabs(player_.eyePosition().y - 1.63f) < 0.02f, detail);
+
+    {
+        float total = 0.0f, longest = 0.0f;
+        int good = 0;
+        const char* names[] = {"step_cloth1", "step_cloth2", "step_cloth3", "step_cloth4",
+                               "step_lth1", "step_lth2", "step_lth33", "step_lth4",
+                               "01-footstep_0", "02-footstep", "03-footstep", "04-footstep"};
+        for (const char* n : names) {
+            float d = 0.0f;
+            bool ok = audioWavPlayable(std::string(BACKROOMS_ASSET_DIR) + "/audio/" + n + ".wav", &d);
+            if (!ok) ok = audioWavPlayable(std::string("audio/") + n + ".wav", &d);
+            if (ok) { good++; total += d; if (d > longest) longest = d; }
+        }
+        std::snprintf(detail, sizeof(detail), "%d/12 real recordings load, %.2f s total, longest %.2f s", good, total, longest);
+        check("audio_assets", good == 12, detail);
+    }
+
 
     if (level_.isProcedural()) {
         std::string why;

@@ -1,0 +1,22 @@
+Audio credits
+
+Every sound in this game is a real recording. Nothing is synthesised.
+
+footstep_01.wav .. footstep_04.wav
+  Source:  "Footsteps" by Ogrebane
+  Page:    https://opengameart.org/content/footsteps-0
+  Files:   01-footstep_0.ogg, 02-footstep.ogg, 03-footstep.ogg, 04-footstep.ogg
+  License: CC0 1.0 (public domain dedication)
+
+step_cloth1.wav .. step_cloth4.wav, step_lth1.wav .. step_lth4.wav
+  Source:  "Footsteps (leather, cloth, armor)" by AntumDeluge
+  Page:    https://opengameart.org/content/footsteps-leather-cloth-armor
+  Files:   footsteps/step_cloth1.ogg .. step_cloth4.ogg
+           footsteps/step_lth1.ogg .. step_lth4.ogg
+  License: CC0 1.0 (public domain dedication)
+
+Processing: converted to 16-bit mono 22050 Hz WAV with ffmpeg. No other edits.
+
+Runtime library
+  OpenAL Soft 1.25.2 (soft_oal.dll), LGPL-2.0
+  https://github.com/kcat/openal-soft

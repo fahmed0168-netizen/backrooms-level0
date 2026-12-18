@@ -5,6 +5,7 @@
 #include "../Renderer/Renderer.h"
 #include "../UI/UIRenderer.h"
 #include "../World/Level.h"
+#include "../Audio/Audio.h"
 #include "Settings.h"
 #include <string>
 #include <vector>
@@ -52,6 +53,10 @@ private:
     Renderer renderer_;
     MaterialLibrary materials_;
     Level level_;
+    Audio audio_;
+    std::vector<int> stepSounds_;
+    std::string audioDir_;
+    unsigned footstepCursor_ = 0;
     Player player_;
     UIRenderer ui_;
 
