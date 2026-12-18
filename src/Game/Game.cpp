@@ -4,6 +4,10 @@
 #include <cmath>
 #include <chrono>
 #include <cstring>
+#include <sys/stat.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #include <glm/gtc/matrix_transform.hpp>
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -51,13 +55,20 @@ bool Game::init(Platform* platform, const GameOptions& options) {
     if (!headless_) {
         audio_.init();
         if (audio_.available()) {
-            const char* names[] = {"step_cloth1", "step_cloth2", "step_cloth3", "step_cloth4",
-                                   "step_lth1", "step_lth2", "step_lth33", "step_lth4",
-                                   "01-footstep_0", "02-footstep", "03-footstep", "04-footstep"};
-            for (const char* n : names) {
+            const char* soft[] = {"step_cloth1", "step_cloth2", "step_cloth3", "step_cloth4",
+                                  "step_lth1", "step_lth2", "step_lth33", "step_lth4"};
+            const char* hard[] = {"01-footstep_0", "02-footstep", "03-footstep", "04-footstep"};
+            for (const char* n : soft) {
                 int id = audio_.load(std::string("audio/") + n + ".wav");
                 if (id < 0) id = audio_.load(std::string("../assets/audio/") + n + ".wav");
+                if (id < 0) id = audio_.load(std::string(BACKROOMS_ASSET_DIR) + "/audio/" + n + ".wav");
                 if (id >= 0) stepSounds_.push_back(id);
+            }
+            for (const char* n : hard) {
+                int id = audio_.load(std::string("audio/") + n + ".wav");
+                if (id < 0) id = audio_.load(std::string("../assets/audio/") + n + ".wav");
+                if (id < 0) id = audio_.load(std::string(BACKROOMS_ASSET_DIR) + "/audio/" + n + ".wav");
+                if (id >= 0) stepSoundsHard_.push_back(id);
             }
             LOG_INFO("audio: %d footsteps loaded", (int)stepSounds_.size());
             int roomTone = audio_.load("audio/ambience_roomtone.wav");
@@ -66,14 +77,19 @@ bool Game::init(Platform* platform, const GameOptions& options) {
             if (roomTone >= 0) audio_.startLoop(roomTone, 0.16f);
             doorSound_ = audio_.load("audio/door_creak.wav");
             if (doorSound_ < 0) doorSound_ = audio_.load(std::string(BACKROOMS_ASSET_DIR) + "/audio/door_creak.wav");
+            buzzSound_ = audio_.load("audio/light_buzz.wav");
+            if (buzzSound_ < 0) buzzSound_ = audio_.load(std::string(BACKROOMS_ASSET_DIR) + "/audio/light_buzz.wav");
+            if (buzzSound_ >= 0) audio_.startBuzz(buzzSound_, 0.0f);
             dripSound_ = audio_.load("audio/water_drip.wav");
             if (dripSound_ < 0) dripSound_ = audio_.load(std::string(BACKROOMS_ASSET_DIR) + "/audio/water_drip.wav");
             player_.onFootstep = [this](float speed01, bool crouched) {
-                if (stepSounds_.empty()) return;
-                int pick = (int)(footstepCursor_++ % stepSounds_.size());
+                bool hard = level_.surfaceAt(player_.position()) == 1;
+                const std::vector<int>& set = (hard && !stepSoundsHard_.empty()) ? stepSoundsHard_ : stepSounds_;
+                if (set.empty()) return;
+                int pick = (int)(footstepCursor_++ % set.size());
                 float gain = (crouched ? 0.16f : 0.30f) * (0.55f + 0.45f * speed01);
-                float pitch = 0.92f + 0.16f * (float)(footstepCursor_ % 7) / 7.0f;
-                audio_.playAt(stepSounds_[(size_t)pick], glm::vec3(0.0f), gain, pitch, true);
+                float pitch = (hard ? 0.98f : 0.92f) + 0.16f * (float)(footstepCursor_ % 7) / 7.0f;
+                audio_.playAt(set[(size_t)pick], glm::vec3(0.0f), gain, pitch, true);
             };
         }
     }
@@ -123,7 +139,99 @@ void Game::shutdown() {
     renderer_.shutdown();
 }
 
+bool Game::saveExists() const {
+    std::FILE* f = std::fopen(savePath().c_str(), "rb");
+    if (!f) return false;
+    std::fclose(f);
+    return true;
+}
+
+bool Game::saveGame(const std::string& path) {
+#ifdef _WIN32
+    CreateDirectoryA("save", nullptr);
+#else
+    mkdir("save", 0755);
+#endif
+    std::FILE* f = std::fopen(path.c_str(), "w");
+    if (!f) {
+        LOG_WARN("save: could not open %s for writing", path.c_str());
+        return false;
+    }
+    glm::vec3 p = player_.position();
+    std::fprintf(f, "# THE BACKROOMS: LEVEL 0 - save\n");
+    std::fprintf(f, "seed=%d\n", options_.seed);
+    std::fprintf(f, "fixed=%d\n", level_.isProcedural() ? 0 : 1);
+    std::fprintf(f, "pos=%.3f,%.3f,%.3f\n", p.x, p.y, p.z);
+    std::fprintf(f, "yaw=%.4f\n", player_.yaw());
+    std::fprintf(f, "pitch=%.4f\n", player_.pitch());
+    std::fprintf(f, "stamina=%.3f\n", player_.stamina01());
+    std::fprintf(f, "elapsed=%.2f\n", elapsed_);
+    const auto& doorList = level_.doors();
+    std::fprintf(f, "doors=%zu\n", doorList.size());
+    for (size_t i = 0; i < doorList.size(); i++)
+        std::fprintf(f, "door%zu=%d\n", i, doorList[i].open ? 1 : 0);
+    std::fprintf(f, "notes=%zu\n", noteRead_.size());
+    for (size_t i = 0; i < noteRead_.size(); i++) std::fprintf(f, "note%zu=%d\n", i, noteRead_[i] ? 1 : 0);
+    std::fclose(f);
+    return true;
+}
+
+bool Game::loadGame(const std::string& path) {
+    std::FILE* f = std::fopen(path.c_str(), "r");
+    if (!f) return false;
+    int seed = options_.seed;
+    int fixed = 0;
+    glm::vec3 pos(0.0f);
+    float yaw = 0.0f, pitch = 0.0f, stamina = 1.0f, elapsed = 0.0f;
+    std::vector<char> doors, notes;
+    char line[256];
+    while (std::fgets(line, sizeof(line), f)) {
+        if (line[0] == '#') continue;
+        char key[64] = {0};
+        if (std::sscanf(line, "%63[^=]=", key) != 1) continue;
+        const char* value = std::strchr(line, '=');
+        if (!value) continue;
+        value++;
+        if (!std::strcmp(key, "seed")) seed = atoi(value);
+        else if (!std::strcmp(key, "fixed")) fixed = atoi(value);
+        else if (!std::strcmp(key, "pos")) std::sscanf(value, "%f,%f,%f", &pos.x, &pos.y, &pos.z);
+        else if (!std::strcmp(key, "yaw")) yaw = (float)atof(value);
+        else if (!std::strcmp(key, "pitch")) pitch = (float)atof(value);
+        else if (!std::strcmp(key, "stamina")) stamina = (float)atof(value);
+        else if (!std::strcmp(key, "elapsed")) elapsed = (float)atof(value);
+        else if (!std::strcmp(key, "doors")) { /* count only */ }
+        else if (!std::strcmp(key, "notes")) { /* count only */ }
+        else if (!std::strncmp(key, "door", 4)) doors.push_back((char)atoi(value));
+        else if (!std::strncmp(key, "note", 4)) notes.push_back((char)atoi(value));
+    }
+    std::fclose(f);
+
+    if (fixed) level_.build(materials_, seed);
+    else level_.buildProcedural(materials_, seed);
+    options_.seed = seed;
+    for (size_t i = 0; i < level_.doors().size() && i < doors.size(); i++) {
+        Door& d = level_.doors()[i];
+        d.open = doors[i] != 0;
+        d.angle = d.open ? d.baseAngle + d.openSign * glm::radians(100.0f) : d.baseAngle;
+        d.targetAngle = d.angle;
+    }
+    noteRead_.assign(level_.inspectables().size(), 0);
+    for (size_t i = 0; i < noteRead_.size() && i < notes.size(); i++) noteRead_[i] = notes[i];
+    player_.spawn(glm::vec3(pos.x, 0.0f, pos.z), yaw);
+    player_.setLook(pitch, yaw);
+    player_.setStamina(stamina);
+    elapsed_ = elapsed;
+    lastSafePos_ = player_.position();
+    state_ = State::Playing;
+    reading_ = false;
+    bannerTimer_ = 0.0f;
+    LOG_INFO("save: loaded %s", path.c_str());
+    return true;
+}
+
 void Game::startNewGame() {
+    noteRead_.assign(level_.inspectables().size(), 0);
+    elapsed_ = 0.0f;
     audio_.setListener(player_.eyePosition(), player_.flatForward(), glm::vec3(0, 1, 0));
     audio_.setListener(player_.eyePosition(), player_.flatForward(), glm::vec3(0, 1, 0));
     level_.doors()[0].open = false;
@@ -157,6 +265,12 @@ void Game::applySettings(bool reloadTextures) {
 
 void Game::handleGlobalKeys() {
     const InputState& in = platform_->input();
+    if (state_ == State::Playing && in.keyPressed(KEY_F5)) {
+        if (saveGame(savePath())) LOG_INFO("save: written to %s", savePath().c_str());
+    }
+    if (in.keyPressed(KEY_F9)) {
+        if (loadGame(savePath())) LOG_INFO("save: restored from %s", savePath().c_str());
+    }
     if (in.keyPressed(KEY_F11)) {
         settings_.fullscreen = !settings_.fullscreen;
         platform_->applyVideoMode(settings_.width, settings_.height, settings_.fullscreen, settings_.vsync);
@@ -187,6 +301,7 @@ void Game::handleGlobalKeys() {
             reading_ = true;
             readingTitle_ = ins.title;
             readingBody_ = ins.body;
+            if (targetIndex_ >= 0 && targetIndex_ < (int)noteRead_.size()) noteRead_[(size_t)targetIndex_] = 1;
             ins.read = true;
         }
     }
@@ -196,6 +311,22 @@ void Game::handleGlobalKeys() {
 }
 
 void Game::updateSimulation(float dt) {
+    // Fluorescent buzz follows the nearest working fixture.
+    if (buzzSound_ >= 0) {
+        glm::vec3 pp = player_.position();
+        float best = 1e9f;
+        glm::vec3 bestPos = pp;
+        for (const Light& l : level_.lights()) {
+            if (l.intensity < 0.2f) continue;
+            glm::vec3 d = l.position - pp;
+            float dist2 = d.x * d.x + d.y * d.y + d.z * d.z;
+            if (dist2 < best) { best = dist2; bestPos = l.position; }
+        }
+        float dist = std::sqrt(best);
+        float gain = dist < 14.0f ? 0.30f * (1.0f - dist / 14.0f) : 0.0f;
+        audio_.setBuzz(bestPos, gain);
+    }
+
     if (state_ == State::Playing && dripSound_ >= 0) {
         nextDripTimer_ -= dt;
         if (nextDripTimer_ <= 0.0f) {
@@ -404,7 +535,15 @@ void Game::drawTitle() {
     float bx = w * 0.5f - bw * 0.5f;
     float by = h * 0.46f;
 
-    if (ui_.button(1, {bx, by, bw, bh}, "ENTER LEVEL 0", 18.0f, true)) {
+    bool hasSave = saveExists();
+    float firstBy = hasSave ? by - (bh + 10.0f) : by;
+    if (hasSave) {
+        if (ui_.button(4, {bx, firstBy, bw, bh}, "CONTINUE", 18.0f, true)) {
+            if (loadGame(savePath())) platform_->setCursorCaptured(true);
+            else { state_ = State::Playing; platform_->setCursorCaptured(true); startNewGame(); }
+        }
+    }
+    if (ui_.button(1, {bx, by, bw, bh}, "ENTER LEVEL 0", 18.0f, !hasSave)) {
         state_ = State::Playing;
         platform_->setCursorCaptured(true);
         startNewGame();
@@ -834,6 +973,29 @@ int Game::runSelfTest() {
     }
 
 
+    {
+        startNewGame();
+        InputState fwd; fwd.down[KEY_W] = true;
+        step(1.2f, fwd);
+        glm::vec3 before = player_.position();
+        float yawBefore = player_.yaw();
+        bool doorBefore = !level_.doors().empty() ? level_.doors()[0].open : false;
+        bool wrote = saveGame("save/selftest.sav");
+        step(1.0f, fwd);
+        glm::vec3 afterMove = player_.position();
+        bool read = loadGame("save/selftest.sav");
+        glm::vec3 afterLoad = player_.position();
+        bool doorAfter = !level_.doors().empty() ? level_.doors()[0].open : false;
+        float moved = glm::length(glm::vec2(afterMove.x - before.x, afterMove.z - before.z));
+        float drift = glm::length(glm::vec2(afterLoad.x - before.x, afterLoad.z - before.z));
+        bool ok = wrote && read && moved > 0.5f && drift < 0.05f &&
+                  std::fabs(player_.yaw() - yawBefore) < 0.01f && doorAfter == doorBefore;
+        std::snprintf(detail, sizeof(detail), "saved=%d loaded=%d moved %.2f m drift %.3f yaw %.3f->%.3f door %d->%d",
+                      wrote ? 1 : 0, read ? 1 : 0, moved, drift, yawBefore, player_.yaw(),
+                      doorBefore ? 1 : 0, doorAfter ? 1 : 0);
+        check("save_roundtrip", ok, detail);
+    }
+
     if (level_.isProcedural()) {
         std::string why;
         bool ok = auditLayout(level_.layout(), &why);
@@ -916,30 +1078,35 @@ int Game::runSelfTest() {
     if (level_.doors().empty()) {
         LOG_INFO("SELFTEST %-26s SKIP  no doors in this layout", "door_interaction");
     } else {
-        Door& door = level_.doors()[0];
-        glm::vec3 dir(std::cos(door.baseAngle), 0.0f, -std::sin(door.baseAngle));
-        glm::vec3 center = door.hinge + dir * (door.width * 0.5f);
-        glm::vec3 normal(-dir.z, 0.0f, dir.x);
-        // Stand on whichever side of the door is inside the level.
-        glm::vec3 probeA = center + normal * 1.3f;
-        glm::vec3 probeB = center - normal * 1.3f;
-        glm::vec3 stand = level_.collision().overlapsAnything(probeA, 0.25f, 1.7f) ? probeB : probeA;
-        glm::vec3 face = center - stand;
-        float yaw = std::atan2(face.z, face.x);
-        player_.spawn(glm::vec3(stand.x, 0.0f, stand.z), yaw);
-        bool found = false;
-        for (int i = 0; i < 10; i++) {
-            updateInteraction();
-            found = (target_ == Target::Door && targetIndex_ == 0);
-            if (found) break;
-            player_.update(1.0f / 120.0f, InputState{}, level_.collision(), true);
+        // Any door the player can actually see and open proves the interaction
+        // works; which door that is depends on the generated layout.
+        bool found = false, swung = false;
+        for (size_t di = 0; di < level_.doors().size() && !found; di++) {
+            Door& door = level_.doors()[di];
+            glm::vec3 dir(std::cos(door.baseAngle), 0.0f, -std::sin(door.baseAngle));
+            glm::vec3 center = door.hinge + dir * (door.width * 0.5f);
+            glm::vec3 normal(-dir.z, 0.0f, dir.x);
+            for (int side = 0; side < 2 && !found; side++) {
+                glm::vec3 probe = center + normal * (side == 0 ? 1.3f : -1.3f);
+                if (level_.collision().overlapsAnything(probe, 0.25f, 1.7f)) continue;
+                glm::vec3 face = center - probe;
+                float yaw = std::atan2(face.z, face.x);
+                player_.spawn(glm::vec3(probe.x, 0.0f, probe.z), yaw);
+                for (int i = 0; i < 10; i++) {
+                    updateInteraction();
+                    found = (target_ == Target::Door && targetIndex_ == (int)di);
+                    if (found) break;
+                    player_.update(1.0f / 120.0f, InputState{}, level_.collision(), true);
+                }
+                if (!found) continue;
+                door.open = true;
+                door.targetAngle = door.baseAngle + door.openSign * glm::radians(100.0f);
+                for (int i = 0; i < 180; i++) level_.update(1.0f / 120.0f, (float)i / 120.0f, player_.position());
+                swung = std::fabs(door.angle - door.baseAngle) > glm::radians(80.0f);
+            }
         }
-        door.open = true;
-        door.targetAngle = door.baseAngle + door.openSign * glm::radians(100.0f);
-        for (int i = 0; i < 180; i++) level_.update(1.0f / 120.0f, (float)i / 120.0f, player_.position());
-        bool swung = std::fabs(door.angle - door.baseAngle) > glm::radians(80.0f);
-        std::snprintf(detail, sizeof(detail), "ray hit=%d swung=%.0f deg", found ? 1 : 0,
-                      glm::degrees(std::fabs(door.angle - door.baseAngle)));
+        std::snprintf(detail, sizeof(detail), "ray hit=%d swung=%d over %d doors", found ? 1 : 0,
+                      swung ? 1 : 0, (int)level_.doors().size());
         check("door_interaction", found && swung, detail);
     }
 

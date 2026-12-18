@@ -36,6 +36,13 @@ water_drip.wav
   License: CC-BY 3.0 (author credit on the page)
   Edited:  first 4 s, mono 22050 Hz
 
+light_buzz.wav
+  Source:  "Electric Buzz" (OpenGameArt)
+  Page:    https://opengameart.org/content/electric-buzz
+  File:    buzz_0.ogg
+  License: CC0 1.0 (public domain dedication)
+  Edited:  mono 22050 Hz, used as a looping fluorescent buzz
+
 Processing: converted to 16-bit mono 22050 Hz WAV with ffmpeg. No other edits.
 
 Runtime library

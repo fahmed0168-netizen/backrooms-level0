@@ -50,6 +50,8 @@ public:
     glm::mat4 viewMatrix() const;
     float fov() const { return fovCurrent_; }
 
+    void setLook(float pitch, float yaw) { pitch_ = pitch; yaw_ = yaw; prevYaw_ = yaw; }
+    void setStamina(float s) { stamina_ = s < 0.0f ? 0.0f : (s > 1.0f ? 1.0f : s); }
     float yaw() const { return yaw_; }
     float pitch() const { return pitch_; }
     float speed() const { return glm::length(glm::vec2(velocity_.x, velocity_.z)); }

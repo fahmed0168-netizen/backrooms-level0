@@ -129,3 +129,13 @@ CHANGES IN 0.6.1 (phase 6, audio continued)
   - Distant water drips at irregular intervals, placed around the player so they
     come from somewhere in the level rather than from the speakers.
   - All recordings are real; credits and licences in audio/CREDITS.txt.
+
+CHANGES IN 0.7.0
+  - Concrete utility rooms: about one room in six has a bare concrete floor
+    instead of carpet, with its own texture, and footsteps change to a harder
+    recording when you walk on it.
+  - Save and load: F5 saves, F9 loads, and the title screen shows CONTINUE when
+    a save exists. A save stores the level seed, position, view, stamina, door
+    states and which notes you have read, so loading rebuilds the same level.
+  - New self-test check save_roundtrip: save, walk away, load, and the position,
+    view and door states must come back exactly.

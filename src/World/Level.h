@@ -63,6 +63,7 @@ public:
     std::vector<Inspectable>& inspectables() { return inspectables_; }
     std::vector<Fixture>& fixtures() { return fixtures_; }
 
+    int surfaceAt(const glm::vec3& p) const { return layout_.surfaceAt(p.x, p.z); }
     glm::vec3 spawnPosition() const { return spawnPos_; }
     float spawnYaw() const { return spawnYaw_; }
     float ceilingHeight() const { return ceilingH_; }
@@ -75,8 +76,8 @@ private:
         int floorVariant = 0, ceilVariant = 0;
         float centerX = 0.0f, centerZ = 0.0f;
         bool built = false;
-        GeometryBuilder wallA, wallB, wallC, floor, ceiling, trim;
-        Mesh meshWallA, meshWallB, meshWallC, meshFloor, meshCeiling, meshTrim;
+        GeometryBuilder wallA, wallB, wallC, floor, floorConcrete, ceiling, trim;
+        Mesh meshWallA, meshWallB, meshWallC, meshFloor, meshFloorConcrete, meshCeiling, meshTrim;
     };
     void buildSharedMeshes();   // door leaf, diffuser panel, note, hatch
     void buildTileGeometry(TileChunk& tile);

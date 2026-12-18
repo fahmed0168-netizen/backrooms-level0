@@ -39,6 +39,10 @@ private:
     void renderFrame(bool drawUI);
     void updateInteraction();
     void drawHUD();
+    bool saveGame(const std::string& path);
+    bool loadGame(const std::string& path);
+    bool saveExists() const;
+    std::string savePath() const { return "save/slot1.sav"; }
     void drawTitle();
     void drawPause();
     void drawSettings();
@@ -55,12 +59,16 @@ private:
     Level level_;
     Audio audio_;
     std::vector<int> stepSounds_;
+    std::vector<int> stepSoundsHard_;
     std::string audioDir_;
     unsigned footstepCursor_ = 0;
     int doorSound_ = -1;
     int dripSound_ = -1;
+    int buzzSound_ = -1;
     float nextDripTimer_ = 6.0f;
     unsigned dripCounter_ = 0;
+    std::vector<char> noteRead_;
+    float elapsed_ = 0.0f;
     Player player_;
     UIRenderer ui_;
 

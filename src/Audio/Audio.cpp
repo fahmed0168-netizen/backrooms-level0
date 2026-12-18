@@ -257,6 +257,27 @@ void Audio::setLoopGain(float gain) {
     api.alSourcef(loopSource_, AL_GAIN, gain);
 }
 
+bool Audio::startBuzz(int sound, float gain) {
+    if (!ok_ || sound < 0 || sound >= (int)buffers_.size()) return false;
+    if (buzzSource_ == 0) {
+        api.alGenSources(1, &buzzSource_);
+        if (buzzSource_ == 0) return false;
+    }
+    api.alSourcei(buzzSource_, AL_BUFFER, (int)buffers_[(size_t)sound].id);
+    api.alSourcei(buzzSource_, AL_LOOPING, 1);
+    api.alSourcei(buzzSource_, AL_SOURCE_RELATIVE, 0);
+    api.alSourcef(buzzSource_, AL_GAIN, gain);
+    api.alSourcePlay(buzzSource_);
+    buzzOn_ = true;
+    return true;
+}
+
+void Audio::setBuzz(const glm::vec3& position, float gain) {
+    if (!ok_ || !buzzOn_) return;
+    api.alSource3f(buzzSource_, AL_POSITION, position.x, position.y, position.z);
+    api.alSourcef(buzzSource_, AL_GAIN, gain);
+}
+
 void Audio::stopAll() {
     if (!ok_) return;
     for (unsigned int s : sources_) api.alSourcei(s, AL_BUFFER, 0);

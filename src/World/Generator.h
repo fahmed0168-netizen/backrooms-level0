@@ -13,6 +13,7 @@ struct Opening {
 struct RoomRect {
     float x0 = 0, z0 = 0, x1 = 0, z1 = 0;
     float height = 3.2f;
+    bool concrete = false;   // bare concrete floor instead of carpet
 };
 
 struct CorridorRect {
@@ -48,6 +49,7 @@ struct Layout {
     int exitRoom = -1;
     glm::vec2 boundsMin{0.0f}, boundsMax{0.0f};
 
+    int surfaceAt(float x, float z) const;   // 0 carpet, 1 concrete
     bool roomsConnected() const;      // every room reachable through corridors
     int  reachableRoomCount() const;
 };

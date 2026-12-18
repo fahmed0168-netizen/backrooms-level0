@@ -147,6 +147,13 @@ bool corridorFree(const CorridorRect& c, const std::vector<RoomRect>& rooms, siz
 
 } // namespace
 
+int Layout::surfaceAt(float x, float z) const {
+    for (const RoomRect& r : rooms) {
+        if (r.concrete && x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) return 1;
+    }
+    return 0;
+}
+
 bool Layout::roomsConnected() const { return reachableRoomCount() == (int)rooms.size(); }
 
 int Layout::reachableRoomCount() const {
@@ -487,6 +494,7 @@ static bool generateLayoutOnce(int seed, Layout& out, std::string* reason) {
         bool clash = false;
         for (const RoomRect& other : out.rooms) if (rectsOverlap(r, other, 0.4f)) clash = true;
         if (clash) continue;
+        r.concrete = (rng.unit() < 0.16f);
         out.rooms.push_back(r);
         out.roomSide.push_back(side);
     }

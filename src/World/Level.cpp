@@ -385,6 +385,7 @@ void Level::draw(Renderer& renderer, const MaterialLibrary& materials) {
                                      : (tile.floorVariant == 2 ? &materials.carpetC.material : &materials.carpet.material);
             const Material* ceilMat = tile.ceilVariant == 1 ? &materials.ceilingB.material : &materials.ceiling.material;
             renderer.submit(tile.meshFloor, *floorMat, identity);
+            renderer.submit(tile.meshFloorConcrete, materials.concrete.material, identity);
             renderer.submit(tile.meshCeiling, *ceilMat, identity);
             renderer.submit(tile.meshWallA, materials.wallpaperA.material, identity);
             renderer.submit(tile.meshWallB, materials.wallpaperB.material, identity);
@@ -490,7 +491,8 @@ void Level::buildTileGeometry(TileChunk& tile) {
         float x0 = std::max(r.x0, cx0), x1 = std::min(r.x1, cx1);
         float z0 = std::max(r.z0, cz0), z1 = std::min(r.z1, cz1);
         if (x1 - x0 < 0.05f || z1 - z0 < 0.05f) continue;
-        tile.floor.addFloor(x0, z0, x1, z1, 0.0f, 2.4f, false);
+        if (r.concrete) tile.floorConcrete.addFloor(x0, z0, x1, z1, 0.001f, 1.6f, false);
+        else tile.floor.addFloor(x0, z0, x1, z1, 0.0f, 2.4f, false);
         tile.ceiling.addCeiling(x0, z0, x1, z1, r.height, 0.6f, false);
     }
     for (const CorridorRect& c : layout_.corridors) {
@@ -560,12 +562,14 @@ void Level::buildTileGeometry(TileChunk& tile) {
     tile.meshWallB.destroy();
     tile.meshWallC.destroy();
     tile.meshFloor.destroy();
+    tile.meshFloorConcrete.destroy();
     tile.meshCeiling.destroy();
     tile.meshTrim.destroy();
     tile.meshWallA = tile.wallA.build();
     tile.meshWallB = tile.wallB.build();
     tile.meshWallC = tile.wallC.build();
     tile.meshFloor = tile.floor.build();
+    tile.meshFloorConcrete = tile.floorConcrete.build();
     tile.meshCeiling = tile.ceiling.build();
     tile.meshTrim = tile.trim.build();
     tile.built = true;
@@ -583,6 +587,7 @@ void Level::streamTiles(const glm::vec3& playerPos, bool buildAll) {
             tile.meshWallB.destroy();
             tile.meshWallC.destroy();
             tile.meshFloor.destroy();
+            tile.meshFloorConcrete.destroy();
             tile.meshCeiling.destroy();
             tile.meshTrim.destroy();
             tile.built = false;
