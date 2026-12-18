@@ -692,8 +692,8 @@ void Game::runShotCapture(const std::string& dir) {
         {
             const RoomRect& er = L.rooms[L.exitRoom];
             glm::vec3 mp(er.x0 + 4.0f, 1.63f, (er.z0 + er.z1) * 0.5f);
-            shotList.push_back({"15-exit-sign-a", mp, -1.5708f, 0.0f});
-            shotList.push_back({"15-exit-sign-b", mp, 1.5708f, 0.0f});
+            shotList.push_back({"15-exit-sign-a", mp, 3.14159f, 0.0f});
+            shotList.push_back({"15-exit-sign-b", mp, 3.14159f, 0.35f});
         }
         if (L.rooms.size() > 2) {
             const RoomRect& r = L.rooms[2];

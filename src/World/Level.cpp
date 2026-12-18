@@ -421,16 +421,13 @@ void Level::draw(Renderer& renderer, const MaterialLibrary& materials) {
     if (hasExitMarker_) {
         glm::mat4 model = glm::translate(glm::mat4(1.0f), exitMarkerPos_);
         model = glm::rotate(model, exitMarkerYaw_, glm::vec3(0, 1, 0));
-        model = glm::scale(model, glm::vec3(3.0f));
-        static bool once = false;
-        if (!once) { once = true; LOG_INFO("submitting exit sign at %.2f %.2f %.2f", exitMarkerPos_.x, exitMarkerPos_.y, exitMarkerPos_.z); }
         renderer.submit(exitSignMesh_, materials.sign.material, model);
     }
 
     // Paper and hatch details.
     for (const Inspectable& ins : inspectables_) {
         glm::mat4 model = glm::translate(glm::mat4(1.0f), ins.position);
-        if (ins.prompt == "READ NOTE") {
+        if (ins.prompt == "READ NOTE" || ins.prompt == "EXAMINE EXIT") {
             float yaw = std::atan2(ins.normal.x, ins.normal.z);
             model = glm::rotate(model, yaw, glm::vec3(0, 1, 0));
             renderer.submit(noteMesh_, materials.paper.material, model);
@@ -700,7 +697,7 @@ bool Level::buildProcedural(const MaterialLibrary& materials, int seed) {
         exitMarkerPos_ = glm::vec3(er.x0 + 0.16f, 2.42f, (er.z0 + er.z1) * 0.5f);
         exitMarkerYaw_ = 1.5707963f;
         hasExitMarker_ = true;
-        LOG_INFO("exit marker at %.2f %.2f %.2f, sign mesh verts %d", exitMarkerPos_.x, exitMarkerPos_.y, exitMarkerPos_.z);
+
         Inspectable exitNote;
         exitNote.position = glm::vec3(er.x0 + 0.16f, 1.5f, (er.z0 + er.z1) * 0.5f + 0.9f);
         exitNote.normal = glm::vec3(1.0f, 0.0f, 0.0f);

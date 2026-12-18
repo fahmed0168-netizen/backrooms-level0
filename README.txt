@@ -1,5 +1,5 @@
 THE BACKROOMS: LEVEL 0
-Build 0.4.1 - procedural Level 0; every generated map is checked to be walkable
+Build 0.4.2 - procedural Level 0; every generated map is checked to be walkable
 
 HOW TO RUN
   1. Unzip this folder anywhere.
@@ -94,3 +94,9 @@ CHANGES IN 0.4.1
   - New self-test checks: layout_walkable and sealed_room_rejected (the second
     proves the check fails on a sealed room).
   - Verified over 100 seeds: 0 generator failures.
+
+CHANGES IN 0.4.2
+  - The exit room now has a visible marker: a lit green sign panel on the wall.
+    Examining it gives a short description of the way out.
+  - Fixed the dark slab that was drawn next to the sign: the exit marker was
+    drawn with the hatch panel mesh.
