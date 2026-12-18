@@ -1,5 +1,5 @@
 THE BACKROOMS: LEVEL 0
-Build 0.5.1 - procedural Level 0; every generated map is checked to be walkable
+Build 0.5.2 - procedural Level 0; every generated map is checked to be walkable
 
 HOW TO RUN
   1. Unzip this folder anywhere.
@@ -117,3 +117,8 @@ CHANGES IN 0.5.1 (phase 5, first pass: fill light)
   - Everything else in the lighting path was already there and is unchanged:
     per-pixel point lights with squared falloff, wrapped diffuse, cheap contact
     AO on vertical surfaces, distance fog, ACES tone mapping, dither and vignette.
+
+CHANGES IN 0.5.2 (phase 4, continued)
+  - Three carpet variants and two ceiling variants, picked per 24 m tile from
+    the tile's position, so the floor and the ceiling tiles change character as
+    you move through the level instead of repeating one image everywhere.

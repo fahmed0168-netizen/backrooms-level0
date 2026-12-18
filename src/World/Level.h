@@ -72,6 +72,7 @@ public:
 private:
     struct TileChunk {
         int ix = 0, iz = 0;
+        int floorVariant = 0, ceilVariant = 0;
         float centerX = 0.0f, centerZ = 0.0f;
         bool built = false;
         GeometryBuilder wallA, wallB, wallC, floor, ceiling, trim;

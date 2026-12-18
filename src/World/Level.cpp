@@ -381,8 +381,11 @@ void Level::draw(Renderer& renderer, const MaterialLibrary& materials) {
     if (procedural_) {
         for (const TileChunk& tile : tiles_) {
             if (!tile.built) continue;
-            renderer.submit(tile.meshFloor, materials.carpet.material, identity);
-            renderer.submit(tile.meshCeiling, materials.ceiling.material, identity);
+            const Material* floorMat = tile.floorVariant == 1 ? &materials.carpetB.material
+                                     : (tile.floorVariant == 2 ? &materials.carpetC.material : &materials.carpet.material);
+            const Material* ceilMat = tile.ceilVariant == 1 ? &materials.ceilingB.material : &materials.ceiling.material;
+            renderer.submit(tile.meshFloor, *floorMat, identity);
+            renderer.submit(tile.meshCeiling, *ceilMat, identity);
             renderer.submit(tile.meshWallA, materials.wallpaperA.material, identity);
             renderer.submit(tile.meshWallB, materials.wallpaperB.material, identity);
             renderer.submit(tile.meshWallC, materials.wallpaperC.material, identity);
@@ -548,6 +551,11 @@ void Level::buildTileGeometry(TileChunk& tile) {
         }
     }
 
+    {
+        uint32_t h = (uint32_t)(tile.ix * 73856093) ^ (uint32_t)(tile.iz * 19349663);
+        tile.floorVariant = (int)((h >> 3) % 3u);
+        tile.ceilVariant = (int)((h >> 7) % 2u);
+    }
     tile.meshWallA.destroy();
     tile.meshWallB.destroy();
     tile.meshWallC.destroy();

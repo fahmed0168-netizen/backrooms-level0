@@ -30,7 +30,10 @@ public:
     MaterialSet wallpaperB;
     MaterialSet wallpaperC;
     MaterialSet carpet;
+    MaterialSet carpetB;
+    MaterialSet carpetC;
     MaterialSet ceiling;
+    MaterialSet ceilingB;
     MaterialSet trim;
     MaterialSet door;
     MaterialSet diffuser;
