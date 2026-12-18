@@ -11,7 +11,7 @@
 // One fluorescent ceiling fixture with its own behaviour.
 struct Fixture {
     glm::vec3 position{0.0f};
-    glm::vec3 color{1.0f, 0.94f, 0.80f};
+    glm::vec3 color{0.98f, 0.97f, 0.74f};
     float baseIntensity = 1.0f;
     float range = 8.0f;
     int   state = 0;          // 0 steady, 1 flicker, 2 dim, 3 dead

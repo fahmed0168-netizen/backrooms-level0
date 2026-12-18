@@ -101,9 +101,11 @@ Surface makeWallpaper(int S, int seed, float hueShift) {
             float shade = 1.0f + rollTone + (mottle - 0.5f) * 0.045f +
                           (fibre - 0.5f) * 0.075f + (stripe - 0.5f) * 0.018f;
 
-            float r = (0.745f + hueShift) * shade;
-            float g = (0.678f) * shade;
-            float b = (0.472f) * shade;
+            // Canonical Level 0 yellow: one mono-yellow, leaning green, and the
+            // same tone everywhere. Not beige, not cream.
+            float r = (0.792f + hueShift) * shade;
+            float g = (0.762f) * shade;
+            float b = (0.395f) * shade;
 
             // Grime creeping up from the carpet, plus a little at the top.
             float damp = smoothstepf(0.16f, 0.0f, v) * (0.45f + 0.35f * fbm(u * 3.0f, v * 3.0f, 12, 3, seed + 31));
@@ -157,7 +159,8 @@ Surface makeCarpet(int S, int seed) {
             float stain = smoothstepf(0.74f, 0.86f, stainField) * 0.6f;
 
             float shade = 0.93f + 0.14f * (pile - 0.5f) + 0.10f * (clump - 0.5f) + 0.09f * (wear - 0.5f);
-            float r = 0.40f * shade, g = 0.355f * shade, b = 0.195f * shade;
+            // Damp, blotchy, worn: mustard carpet, not brown.
+            float r = 0.455f * shade, g = 0.418f * shade, b = 0.205f * shade;
 
             r *= (1.0f - 0.22f * stain);
             g *= (1.0f - 0.21f * stain);
@@ -188,7 +191,7 @@ Surface makeCeiling(int S, int seed) {
         for (int x = 0; x < S; x++) {
             float u = (float)x / S;
             float border = std::min(std::min(u, 1.0f - u), std::min(v, 1.0f - v));
-            float groove = 1.0f - smoothstepf(0.003f, 0.010f, border);
+            float groove = 1.0f - smoothstepf(0.004f, 0.013f, border);
             float edgeGrime = 1.0f - smoothstepf(0.0f, 0.07f, border);
 
             float stipple = fbm(u * 140.0f, v * 140.0f, 560, 2, seed + 5);
@@ -198,13 +201,14 @@ Surface makeCeiling(int S, int seed) {
             float stainCore = smoothstepf(0.78f, 0.86f, ringField) * 0.5f;
 
             float shade = 0.97f + 0.05f * (stipple - 0.5f) + 0.07f * (discolour - 0.5f);
-            float r = 0.822f * shade, g = 0.805f * shade, b = 0.725f * shade;
+            // The tiles pick up the yellow of the room around them.
+            float r = 0.742f * shade, g = 0.722f * shade, b = 0.548f * shade;
             r = r * (1.0f - 0.06f * ring) + 0.10f * ring;
             g = g * (1.0f - 0.08f * ring) + 0.07f * ring;
             b = b * (1.0f - 0.12f * ring) + 0.04f * ring;
             r *= (1.0f - 0.06f * stainCore); g *= (1.0f - 0.07f * stainCore); b *= (1.0f - 0.09f * stainCore);
             r *= (1.0f - 0.14f * edgeGrime); g *= (1.0f - 0.15f * edgeGrime); b *= (1.0f - 0.17f * edgeGrime);
-            r *= (1.0f - 0.34f * groove); g *= (1.0f - 0.34f * groove); b *= (1.0f - 0.34f * groove);
+            r *= (1.0f - 0.46f * groove); g *= (1.0f - 0.46f * groove); b *= (1.0f - 0.46f * groove);
 
             putPixel(s.albedo, x, y, r, g, b);
             float h = 0.5f + 0.06f * (stipple - 0.5f) - 0.35f * groove;
@@ -330,7 +334,7 @@ bool MaterialLibrary::build(int S, int qualityPreset) {
     Surface ceilingBS = makeCeiling(S, 4804);
     Surface carpetBS = makeCarpet(S, 3803);
     Surface carpetCS = makeCarpet(S, 5203);
-    Surface trimS = makePaint(S / 2, 5005, 0.295f, 0.275f, 0.205f, 0.72f, 0.30f);
+    Surface trimS = makePaint(S / 2, 5005, 0.425f, 0.385f, 0.215f, 0.72f, 0.30f);
     Surface doorS = makeDoor(S / 2, 6006);
     Surface diffuserS = makeDiffuser(S / 2, 7007);
     Surface metalS = makePaint(S / 2, 8008, 0.315f, 0.310f, 0.295f, 0.48f, 0.45f);
@@ -353,8 +357,8 @@ bool MaterialLibrary::build(int S, int qualityPreset) {
     ok &= buildSet(carpet, carpetS, 1.8f, glm::vec2(1.0f), glm::vec3(1.0f), 0.0f);
     ok &= buildSet(carpetB, carpetBS, 1.8f, glm::vec2(1.0f), glm::vec3(1.0f), 0.0f);
     ok &= buildSet(carpetC, carpetCS, 1.8f, glm::vec2(1.0f), glm::vec3(1.0f), 0.0f);
-    ok &= buildSet(ceiling, ceilingS, 0.9f, glm::vec2(1.0f), glm::vec3(1.0f), 0.0f);
-    ok &= buildSet(ceilingB, ceilingBS, 0.9f, glm::vec2(1.0f), glm::vec3(1.0f), 0.0f);
+    ok &= buildSet(ceiling, ceilingS, 1.85f, glm::vec2(1.0f), glm::vec3(1.0f), 0.0f);
+    ok &= buildSet(ceilingB, ceilingBS, 1.85f, glm::vec2(1.0f), glm::vec3(1.0f), 0.0f);
     ok &= buildSet(trim, trimS, 0.8f, glm::vec2(1.0f), glm::vec3(1.0f), 0.0f);
     ok &= buildSet(door, doorS, 1.0f, glm::vec2(1.0f), glm::vec3(1.0f), 0.0f);
     ok &= buildSet(diffuser, diffuserS, 0.4f, glm::vec2(1.0f), glm::vec3(1.0f), 1.6f);

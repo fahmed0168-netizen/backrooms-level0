@@ -11,7 +11,7 @@ namespace {
 constexpr float kCorridorWidth = 3.2f;
 constexpr float kWallThickness = 0.2f;
 constexpr float kDoorWidth = 1.6f;
-constexpr float kCeiling = 3.2f;
+constexpr float kCeiling = 2.72f;
 
 struct Rng {
     uint32_t s;
@@ -479,10 +479,12 @@ static bool generateLayoutOnce(int seed, Layout& out, std::string* reason) {
             height = 4.6f;
         }
 
-        float insetX0 = rng.range(0.0f, 2.2f);
-        float insetX1 = rng.range(0.0f, 2.2f);
-        float insetZ0 = rng.range(0.0f, 2.2f);
-        float insetZ1 = rng.range(0.0f, 2.2f);
+        // Rooms nearly fill their block: canonical Level 0 is big empty rooms
+        // with long sight lines, not a maze of small boxes.
+        float insetX0 = rng.range(0.0f, 0.7f);
+        float insetX1 = rng.range(0.0f, 0.7f);
+        float insetZ0 = rng.range(0.0f, 0.7f);
+        float insetZ1 = rng.range(0.0f, 0.7f);
         RoomRect r{x0 + insetX0, z0 + insetZ0, x1 - insetX1, z1 - insetZ1, height};
         // The open side sits exactly on the corridor's inner wall face so the
         // doorway is a single hole through a single shared line.

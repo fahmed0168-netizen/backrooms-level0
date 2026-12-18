@@ -90,7 +90,7 @@ void Level::addFixture(GeometryBuilder& housing, float x, float z, int state, fl
     f.state = state;
     f.phase = seedOffset * 6.2831f;
     f.current = (state == 3) ? 0.02f : (state == 2 ? 0.5f : 1.2f);
-    f.baseIntensity = (state == 3) ? 0.03f : (state == 2 ? 0.55f : 1.35f);
+    f.baseIntensity = (state == 3) ? 0.03f : (state == 2 ? 0.55f : 1.55f);
     f.buzzTone = 0.35f + 0.5f * hash01((int)(seedOffset * 977.0f));
     fixtures_.push_back(f);
 }
@@ -428,11 +428,11 @@ void Level::setZonePower(int zone, bool on) {
         if (f.zone != zone) continue;
         if (on) {
             f.state = 0;
-            f.baseIntensity = 1.35f;
-            f.color = glm::vec3(1.0f, 0.94f, 0.80f);
+            f.baseIntensity = 1.55f;
+            f.color = glm::vec3(0.98f, 0.97f, 0.74f);
         } else {
             f.state = 3;
-            f.baseIntensity = 0.03f;
+            f.baseIntensity = 0.10f;
         }
     }
 }
@@ -532,7 +532,7 @@ void Level::draw(Renderer& renderer, const MaterialLibrary& materials) {
     for (const Fixture& f : fixtures_) {
         glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(f.position.x, ceilingH_ - 0.079f, f.position.z));
         model = glm::scale(model, glm::vec3(1.20f, 1.0f, 0.32f));
-        diffuser.emissive = 0.10f + 1.15f * f.current;
+        diffuser.emissive = 0.12f + 1.45f * f.current;
         renderer.submit(diffuserMesh_, diffuser, model);
     }
 
@@ -809,7 +809,7 @@ void Level::addProceduralCollision() {
 bool Level::buildProcedural(const MaterialLibrary& materials, int seed) {
     (void)materials;
     procedural_ = true;
-    ceilingH_ = 3.2f;
+    ceilingH_ = 2.72f;
 
     std::string reason;
     bool ok = false;
@@ -1048,11 +1048,14 @@ bool Level::buildProcedural(const MaterialLibrary& materials, int seed) {
                 bool inSpawn = f.position.x > sr.x0 - 1.5f && f.position.x < sr.x1 + 1.5f &&
                                f.position.z > sr.z0 - 1.5f && f.position.z < sr.z1 + 1.5f;
                 float d = glm::length(glm::vec2(f.position.x - mcx, f.position.z - mcz));
-                if (inSpawn || d > 24.0f) continue;
+                // Only the maintenance room and the corridor outside it go dark.
+                // Canonical Level 0 is evenly lit; a whole unlit wing reads as a
+                // bug, not as atmosphere.
+                if (inSpawn || d > 9.5f) continue;
                 f.zone = 1;
                 f.state = 3;
-                f.baseIntensity = 0.03f;
-                f.current = 0.02f;
+                f.baseIntensity = 0.10f;
+                f.current = 0.08f;
                 dead++;
             }
             LOG_INFO("panel: wired for circuits %d and %d, %d fixtures on the dead zone, %zu items placed",

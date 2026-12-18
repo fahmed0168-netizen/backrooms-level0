@@ -25,7 +25,7 @@ const glm::vec4 kPanel(0.035f, 0.033f, 0.028f, 0.88f);
 const char* kResolutionLabels[] = {"1280 x 720", "800 x 600", "1024 x 768", "1600 x 900", "1920 x 1080"};
 const int kResolutions[][2] = {{1280, 720}, {800, 600}, {1024, 768}, {1600, 900}, {1920, 1080}};
 constexpr int kResolutionCount = 5;
-constexpr const char* kBuildVersion = "1.0.1";
+constexpr const char* kBuildVersion = "1.0.2";
 } // namespace
 
 bool Game::init(Platform* platform, const GameOptions& options) {
@@ -356,8 +356,17 @@ void Game::applySettings(bool reloadTextures) {
         materials_.build(settings_.textureSize(), settings_.preset);
     }
     platform_->applyVideoMode(settings_.width, settings_.height, settings_.fullscreen, settings_.vsync);
-    renderer_.resize(platform_->width(), platform_->height(), settings_.renderScale);
+    // In borderless fullscreen the framebuffer is the desktop resolution, which
+    // can be 1920 wide. Cap the internal resolution so fullscreen never costs
+    // more than 1280 across, whatever the monitor is.
+    float effectiveScale = settings_.renderScale;
+    if (platform_->width() > 1280)
+        effectiveScale *= 1280.0f / (float)platform_->width();
+    renderer_.resize(platform_->width(), platform_->height(), effectiveScale);
+    LOG_INFO("video: %dx%d, internal %dx%d", platform_->width(), platform_->height(),
+             renderer_.internalWidth(), renderer_.internalHeight());
     level_.setStreamRadius(settings_.streamRadius());
+    renderer_.setMaxLights(settings_.maxLights());
     audio_.setLoopGain(0.16f * ambGain());
     PlayerConfig& pc = player_.config();
     pc.mouseSensitivity = settings_.mouseRadiansPerPixel();
@@ -380,9 +389,15 @@ void Game::handleGlobalKeys() {
     if (in.keyPressed(KEY_F9)) {
         if (loadGame(savePath())) LOG_INFO("save: restored from %s", savePath().c_str());
     }
-    if (in.keyPressed(KEY_F11)) {
+    // Fullscreen: F11, or Alt+Enter, both write the setting straight to disk so
+    // it survives a restart.
+    if (in.keyPressed(KEY_F11) || (in.keyDown(KEY_LEFT_ALT) && in.keyPressed(KEY_ENTER)) ||
+        (in.keyDown(KEY_RIGHT_ALT) && in.keyPressed(KEY_ENTER))) {
         settings_.fullscreen = !settings_.fullscreen;
-        platform_->applyVideoMode(settings_.width, settings_.height, settings_.fullscreen, settings_.vsync);
+        applySettings(false);
+        settings_.save("settings.cfg");
+        LOG_INFO("video: fullscreen %s (%dx%d)", settings_.fullscreen ? "on" : "off",
+                 platform_->width(), platform_->height());
     }
     if (in.keyPressed(KEY_ESCAPE)) {
         if (panelOpen_ || inventoryOpen_) {
@@ -899,6 +914,18 @@ void Game::renderScene(const glm::mat4& view, const glm::mat4& proj, const glm::
 }
 
 void Game::renderFrame(bool drawUI) {
+    // The drawable can change without the game asking: a window drag, a mode
+    // change, or starting up from a fullscreen setting. Whenever it does, the
+    // render targets are rebuilt at the new size and the viewport follows, so
+    // the image always fills the window instead of sitting in a corner.
+    if (renderer_.windowWidth() != platform_->width() ||
+        renderer_.windowHeight() != platform_->height()) {
+        float scale = settings_.renderScale;
+        if (platform_->width() > 1280) scale *= 1280.0f / (float)platform_->width();
+        renderer_.resize(platform_->width(), platform_->height(), scale);
+        LOG_INFO("drawable %dx%d, internal %dx%d", platform_->width(), platform_->height(),
+                 renderer_.internalWidth(), renderer_.internalHeight());
+    }
     int w = platform_->width();
     int h = platform_->height();
     float aspect = (float)w / (float)std::max(1, h);
@@ -2401,6 +2428,27 @@ int Game::runSelfTest() {
         std::snprintf(detail, sizeof(detail), "mean luma %.1f -> %.1f with the beam on (%.2fx)",
                       off, on, off > 0.01f ? on / off : 0.0f);
         check("flashlight_lights", ok, detail);
+    }
+
+    // The renderer has to follow the drawable: a mode change or a window drag
+    // must rebuild the render targets, not leave the old image in a corner.
+    {
+        int pw = platform_->width(), ph = platform_->height();
+        renderer_.resize(800, 600, settings_.renderScale);   // pretend the drawable shrank
+        bool shrank = renderer_.windowWidth() == 800;
+        renderFrame(false);
+        bool followed = renderer_.windowWidth() == pw && renderer_.windowHeight() == ph;
+        bool scaled = renderer_.internalWidth() <= pw && renderer_.internalWidth() >= pw / 2;
+        renderFrame(false);
+        std::vector<uint8_t> rgba;
+        int cw = 0, ch = 0;
+        bool captured = renderer_.capture(rgba, cw, ch) && cw == renderer_.internalWidth() && ch > 0;
+        bool ok = shrank && followed && scaled && captured;
+        std::snprintf(detail, sizeof(detail),
+                      "drawable %dx%d -> internal %dx%d, followed=%d captured=%d (%dx%d)",
+                      pw, ph, renderer_.internalWidth(), renderer_.internalHeight(), followed ? 1 : 0,
+                      captured ? 1 : 0, cw, ch);
+        check("resize_follows_drawable", ok, detail);
     }
 
     // Key bindings have to survive a reload and must never collide.

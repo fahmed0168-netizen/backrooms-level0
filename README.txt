@@ -1,5 +1,5 @@
 THE BACKROOMS: LEVEL 0
-Build 1.0.1
+Build 1.0.2
 
 HOW TO RUN
   1. Unzip this folder anywhere. Keep the files together.
@@ -27,7 +27,7 @@ CONTROLS
   F5 / F9      save / load
   F8           encounters on/off
   F3           debug overlay (fps, frame time, position)
-  F11          fullscreen
+  F11 or Alt+Enter   fullscreen (borderless at your desktop resolution)
 
 HOW TO PLAY
   You wake in a yellow room. Find your way out.
@@ -73,6 +73,12 @@ WHAT IS IN THIS BUILD
   - An ending: the service door behind the green sign, and the level clears
   - Menus: title, pause, settings (quality preset, resolution, render scale,
     VSync, fullscreen, sensitivity, FOV, volume), inventory, credits
+
+FULLSCREEN
+  Fullscreen is a borderless window at your desktop resolution, not a display
+  mode change, so it works on cards that cannot switch modes. Windowed size and
+  position are restored when you come back. If the picture ever does not fill
+  the screen, resize the window once or press F11 twice and send me the log.
 
 FRAME TIME
   benchmark.txt in this folder is a real measurement taken on the machine this

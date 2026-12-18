@@ -60,11 +60,16 @@ struct Settings {
     // Presets change real work per frame, not just a label: LOW renders at a
     // reduced internal resolution, drops the normal maps and draws less of the
     // level ahead of the player.
-    float presetRenderScale() const { return preset == 0 ? 0.72f : (preset == 1 ? 0.90f : 1.0f); }
+    // His GT 210 benchmark: p95 53 ms at 0.72 scale. LOW now renders at 0.58,
+    // which is about 65% of those pixels, and drops to five lights per pixel.
+    float presetRenderScale() const { return preset == 0 ? 0.58f : (preset == 1 ? 0.82f : 1.0f); }
+    int maxLights() const { return preset == 0 ? 5 : 8; }
     bool normalMaps() const { return preset > 0; }
     float streamRadius() const { return preset == 0 ? 52.0f : (preset == 1 ? 66.0f : 80.0f); }
-    float ambient() const { return preset == 0 ? 0.175f : (preset == 1 ? 0.135f : 0.105f); }
-    float fogDensity() const { return preset == 0 ? 0.050f : (preset == 1 ? 0.045f : 0.040f); }
+    // Canonical Level 0 is evenly, unpleasantly bright: high ambient, long
+    // sight lines, very little falloff. Not a horror-lit room.
+    float ambient() const { return preset == 0 ? 0.30f : (preset == 1 ? 0.26f : 0.23f); }
+    float fogDensity() const { return preset == 0 ? 0.022f : (preset == 1 ? 0.018f : 0.015f); }
     float mouseRadiansPerPixel() const { return sensitivity * 0.001f; }
     const char* presetName() const { return preset == 0 ? "LOW" : (preset == 1 ? "MEDIUM" : "HIGH"); }
 

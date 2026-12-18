@@ -121,7 +121,7 @@ void main() {
     // Cheap contact shading: vertical surfaces darken towards the floor and the
     // ceiling line, which reads as ambient occlusion at the room corners.
     if (abs(N.y) < 0.6) {
-        float h = clamp(vWorldPos.y / 3.2, 0.0, 1.0);
+        float h = clamp(vWorldPos.y / 2.72, 0.0, 1.0);
         float floorAO = mix(0.58, 1.0, smoothstep(0.0, 0.30, h));
         float ceilAO = mix(0.86, 1.0, smoothstep(1.0, 0.80, h));
         color *= floorAO * ceilAO;
@@ -141,7 +141,7 @@ void main() {
 
     // Subtle vignette keeps the eye in the corridor.
     vec2 ndc = gl_FragCoord.xy / uResolution * 2.0 - 1.0;
-    float vig = 1.0 - 0.22 * dot(ndc, ndc) * 0.5;
+    float vig = 1.0 - 0.04 * dot(ndc, ndc) * 0.5;
     fragColor = vec4(color * vig, 1.0);
 }
 )GLSL";

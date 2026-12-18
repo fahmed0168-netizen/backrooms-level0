@@ -56,10 +56,13 @@ public:
     bool capture(std::vector<uint8_t>& rgba, int& outW, int& outH);
     void bindTarget();   // render into the internal image (headless UI capture)
 
+    int windowWidth() const { return windowW_; }
+    int windowHeight() const { return windowH_; }
     int internalWidth() const { return internalW_; }
     int internalHeight() const { return internalH_; }
     const FrameStats& stats() const { return stats_; }
     void setExposure(float e) { exposure_ = e; }
+    void setMaxLights(int n) { maxLights_ = n < 1 ? 1 : (n > 8 ? 8 : n); }
     float exposure() const { return exposure_; }
 
 private:
@@ -71,6 +74,7 @@ private:
     int internalW_ = 0, internalH_ = 0;
     int windowW_ = 0, windowH_ = 0;
     float exposure_ = 1.0f;
+    int maxLights_ = 8;
     FrameStats stats_;
 
     struct ActiveLight { glm::vec3 pos; glm::vec3 color; float range; };

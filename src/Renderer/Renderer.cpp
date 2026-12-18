@@ -132,7 +132,7 @@ void Renderer::setLights(const std::vector<Light>& lights) {
         cands.push_back({i, glm::length(lights[i].position - cameraPos_) - lights[i].range});
     }
     std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.dist < b.dist; });
-    activeCount_ = std::min<int>(8, (int)cands.size());
+    activeCount_ = std::min<int>(maxLights_, (int)cands.size());
     for (int i = 0; i < activeCount_; i++) {
         const Light& l = lights[cands[i].idx];
         active_[i].pos = l.position;
@@ -198,6 +198,12 @@ void Renderer::endScene() {
 
 void Renderer::present() {
     if (!fbo_) return;
+    // Clear the whole drawable first, so a frame that arrives before a resize
+    // has been picked up can never leave the old image stranded in a corner.
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, windowW_, windowH_);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo_);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
     glBlitFramebuffer(0, 0, internalW_, internalH_, 0, 0, windowW_, windowH_, GL_COLOR_BUFFER_BIT, GL_LINEAR);

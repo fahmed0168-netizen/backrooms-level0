@@ -114,25 +114,54 @@ public:
 
     bool cursorCaptured() const override { return cursorCaptured_; }
 
+    // Fullscreen is a borderless window at the desktop resolution. A real
+    // display-mode change fails or stretches on older cards (his GT 210), and a
+    // borderless window at the desktop mode is always supported: the framebuffer
+    // is exactly the screen, so nothing is scaled, and the aspect is whatever the
+    // desktop is.
     void applyVideoMode(int w, int h, bool fullscreen, bool vsync) override {
-        if (fullscreen && !fullscreen_) {
-            GLFWmonitor* mon = glfwGetPrimaryMonitor();
-            const GLFWvidmode* mode = mon ? glfwGetVideoMode(mon) : nullptr;
-            if (mode) {
-                glfwSetWindowMonitor(window_, mon, 0, 0, mode->width, mode->height, mode->refreshRate);
-                fullscreen_ = true;
+        GLFWmonitor* mon = glfwGetPrimaryMonitor();
+        const GLFWvidmode* mode = mon ? glfwGetVideoMode(mon) : nullptr;
+        if (fullscreen) {
+            if (!fullscreen_) {
+                // Remember where the window was, so leaving fullscreen puts it back.
+                glfwGetWindowPos(window_, &windowX_, &windowY_);
+                glfwGetWindowSize(window_, &windowW_, &windowH_);
+                if (windowW_ < 320 || windowH_ < 240) {
+                    windowW_ = w;
+                    windowH_ = h;
+                }
             }
-        } else if (!fullscreen && fullscreen_) {
-            glfwSetWindowMonitor(window_, nullptr, 100, 100, w, h, GLFW_DONT_CARE);
-            fullscreen_ = false;
-        } else if (!fullscreen) {
-            glfwSetWindowSize(window_, w, h);
+            int dw = mode ? mode->width : w;
+            int dh = mode ? mode->height : h;
+            glfwSetWindowAttrib(window_, GLFW_DECORATED, GLFW_FALSE);
+            glfwSetWindowAttrib(window_, GLFW_FLOATING, GLFW_TRUE);
+            glfwSetWindowMonitor(window_, nullptr, 0, 0, dw, dh, GLFW_DONT_CARE);
+            fullscreen_ = true;
+            LOG_INFO("video: borderless fullscreen %dx%d (desktop mode %dx%d)", dw, dh,
+                     mode ? mode->width : 0, mode ? mode->height : 0);
+        } else {
+            glfwSetWindowAttrib(window_, GLFW_FLOATING, GLFW_FALSE);
+            glfwSetWindowAttrib(window_, GLFW_DECORATED, GLFW_TRUE);
+            if (fullscreen_) {
+                int rx = windowX_ > 0 ? windowX_ : 80;
+                int ry = windowY_ > 0 ? windowY_ : 60;
+                glfwSetWindowMonitor(window_, nullptr, rx, ry, windowW_, windowH_, GLFW_DONT_CARE);
+                fullscreen_ = false;
+            } else {
+                glfwSetWindowSize(window_, w, h);
+            }
         }
         glfwSwapInterval(vsync ? 1 : 0);
         vsync_ = vsync;
         int fbw = 0, fbh = 0;
         glfwGetFramebufferSize(window_, &fbw, &fbh);
-        width_ = fbw; height_ = fbh;
+        if (fbw > 0 && fbh > 0) { width_ = fbw; height_ = fbh; }
+        // Keep the mouse where it belongs after the window changes shape.
+        if (cursorCaptured_) {
+            glfwSetInputMode(window_, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+            if (glfwRawMouseMotionSupported()) glfwSetInputMode(window_, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE);
+        }
     }
 
     int width() const override { return width_; }
@@ -190,6 +219,7 @@ private:
     GLFWwindow* window_ = nullptr;
     InputState input_;
     int width_ = 1280, height_ = 720;
+    int windowX_ = 80, windowY_ = 60, windowW_ = 1280, windowH_ = 720;
     bool fullscreen_ = false, vsync_ = true, cursorCaptured_ = false;
     double lastCursorX_ = 0.0, lastCursorY_ = 0.0;
 };
