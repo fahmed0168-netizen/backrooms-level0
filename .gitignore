@@ -1,0 +1,10 @@
+build/
+build-win/
+build-headless/
+configs/
+saves/
+*.exe
+*.obj
+backrooms-log.txt
+benchmark.txt
+shots/

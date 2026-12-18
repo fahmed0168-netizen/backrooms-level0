@@ -1,0 +1,76 @@
+#pragma once
+#include "../Core/Platform.h"
+#include "../Graphics/ProceduralTextures.h"
+#include "../Player/Player.h"
+#include "../Renderer/Renderer.h"
+#include "../UI/UIRenderer.h"
+#include "../World/Level.h"
+#include "Settings.h"
+#include <string>
+#include <vector>
+
+struct GameOptions {
+    int  benchFrames = 0;
+    std::string shotDir;
+    int  seed = 20261218;
+    bool startInMenu = true;
+    bool applyVsync = true;
+};
+
+class Game {
+public:
+    bool init(Platform* platform, const GameOptions& options);
+    void shutdown();
+    void run();
+    void runBenchmark(int frames);
+    void runShotCapture(const std::string& dir);
+    int runSelfTest();
+
+private:
+    enum class State { Title, Playing, Paused, Settings };
+    enum class Target { None, Door, Inspect };
+
+    void updateSimulation(float dt);
+    void renderScene(const glm::mat4& view, const glm::mat4& proj, const glm::vec3& eye,
+                     const glm::vec3& cameraPos);
+    void renderFrame(bool drawUI);
+    void updateInteraction();
+    void drawHUD();
+    void drawTitle();
+    void drawPause();
+    void drawSettings();
+    void handleGlobalKeys();
+    void startNewGame();
+    void applySettings(bool reloadTextures);
+    void saveScreenshot(const std::string& path);
+
+    Platform* platform_ = nullptr;
+    GameOptions options_;
+    Settings settings_;
+    Renderer renderer_;
+    MaterialLibrary materials_;
+    Level level_;
+    Player player_;
+    UIRenderer ui_;
+
+    State state_ = State::Title;
+    State settingsReturn_ = State::Title;
+
+    Target target_ = Target::None;
+    int targetIndex_ = -1;
+    float targetDistance_ = 0.0f;
+    bool reading_ = false;
+    std::string readingTitle_, readingBody_;
+    float titleFade_ = 0.0f;
+    float bannerTimer_ = 0.0f;
+
+    double lastTime_ = 0.0;
+    double accumulator_ = 0.0;
+    float frameMsSmoothed_ = 16.6f;
+    int frameCount_ = 0;
+    bool headless_ = false;
+    glm::vec3 menuCamPos_{-14.0f, 1.63f, 0.0f};
+    float menuCamTime_ = 0.0f;
+
+    std::vector<float> benchFrameMs_;
+};

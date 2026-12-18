@@ -1,0 +1,401 @@
+#include "Level.h"
+#include "../Core/Log.h"
+#include <algorithm>
+#include <cmath>
+#include <glm/gtc/matrix_transform.hpp>
+
+namespace {
+
+inline float hash01(int x) {
+    uint32_t h = (uint32_t)x * 2654435761u;
+    h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+    return (float)(h & 0xffffff) / (float)0xffffff;
+}
+
+constexpr float kWallThickness = 0.2f;
+constexpr float kDoorTop = 2.2f;
+
+} // namespace
+
+void Level::wallX(GeometryBuilder& primary, GeometryBuilder& secondary, GeometryBuilder& trim,
+                  float x0, float x1, float z, float y0, float y1, std::vector<Opening> openings, bool collide) {
+    std::sort(openings.begin(), openings.end(), [](const Opening& a, const Opening& b) { return a.a < b.a; });
+    float cursor = x0;
+    int variant = 0;
+    for (const Opening& o : openings) {
+        if (o.a > cursor) {
+            GeometryBuilder& g = (variant++ % 2) ? secondary : primary;
+            g.addWallX(cursor, o.a, z, y0, y1, kWallThickness, 2.4f, collide);
+            trim.addBox({cursor, 0.0f, z - kWallThickness * 0.5f - 0.02f},
+                        {o.a, 0.11f, z + kWallThickness * 0.5f + 0.02f}, 0.5f, false, 0x3F);
+        }
+        if (o.top < y1) {
+            GeometryBuilder& g = (variant++ % 2) ? secondary : primary;
+            g.addWallX(o.a, o.b, z, o.top, y1, kWallThickness, 2.4f, collide);
+        }
+        // Door frame: jambs and header stand slightly proud of the wall.
+        float fz0 = z - kWallThickness * 0.5f - 0.025f;
+        float fz1 = z + kWallThickness * 0.5f + 0.025f;
+        trim.addBox({o.a - 0.075f, 0.0f, fz0}, {o.a, o.top, fz1}, 0.5f, false, 0x3F);
+        trim.addBox({o.b, 0.0f, fz0}, {o.b + 0.075f, o.top, fz1}, 0.5f, false, 0x3F);
+        trim.addBox({o.a, o.top, fz0}, {o.b, o.top + 0.075f, fz1}, 0.5f, false, 0x3F);
+        cursor = std::max(cursor, o.b);
+    }
+    if (cursor < x1) {
+        GeometryBuilder& g = (variant % 2) ? secondary : primary;
+        g.addWallX(cursor, x1, z, y0, y1, kWallThickness, 2.4f, collide);
+        trim.addBox({cursor, 0.0f, z - kWallThickness * 0.5f - 0.02f},
+                    {x1, 0.11f, z + kWallThickness * 0.5f + 0.02f}, 0.5f, false, 0x3F);
+    }
+}
+
+void Level::wallZ(GeometryBuilder& primary, GeometryBuilder& secondary, GeometryBuilder& trim,
+                  float z0, float z1, float x, float y0, float y1, std::vector<Opening> openings, bool collide) {
+    std::sort(openings.begin(), openings.end(), [](const Opening& a, const Opening& b) { return a.a < b.a; });
+    float cursor = z0;
+    int variant = 1;
+    for (const Opening& o : openings) {
+        if (o.a > cursor) {
+            GeometryBuilder& g = (variant++ % 2) ? secondary : primary;
+            g.addWallZ(cursor, o.a, x, y0, y1, kWallThickness, 2.4f, collide);
+            trim.addBox({x - kWallThickness * 0.5f - 0.02f, 0.0f, cursor},
+                        {x + kWallThickness * 0.5f + 0.02f, 0.11f, o.a}, 0.5f, false, 0x3F);
+        }
+        if (o.top < y1) {
+            GeometryBuilder& g = (variant++ % 2) ? secondary : primary;
+            g.addWallZ(o.a, o.b, x, o.top, y1, kWallThickness, 2.4f, collide);
+        }
+        float fx0 = x - kWallThickness * 0.5f - 0.025f;
+        float fx1 = x + kWallThickness * 0.5f + 0.025f;
+        trim.addBox({fx0, 0.0f, o.a - 0.075f}, {fx1, o.top, o.a}, 0.5f, false, 0x3F);
+        trim.addBox({fx0, 0.0f, o.b}, {fx1, o.top, o.b + 0.075f}, 0.5f, false, 0x3F);
+        trim.addBox({fx0, o.top, o.a}, {fx1, o.top + 0.075f, o.b}, 0.5f, false, 0x3F);
+        cursor = std::max(cursor, o.b);
+    }
+    if (cursor < z1) {
+        GeometryBuilder& g = (variant % 2) ? secondary : primary;
+        g.addWallZ(cursor, z1, x, y0, y1, kWallThickness, 2.4f, collide);
+        trim.addBox({x - kWallThickness * 0.5f - 0.02f, 0.0f, cursor},
+                    {x + kWallThickness * 0.5f + 0.02f, 0.11f, z1}, 0.5f, false, 0x3F);
+    }
+}
+
+void Level::addFixture(GeometryBuilder& housing, float x, float z, int state, float seedOffset) {
+    const float H = ceilingH_;
+    housing.addBox({x - 0.65f, H - 0.075f, z - 0.21f}, {x + 0.65f, H - 0.005f, z + 0.21f}, 1.0f, false, 0x3F);
+
+    Fixture f;
+    f.position = glm::vec3(x, H - 0.16f, z);
+    f.state = state;
+    f.phase = seedOffset * 6.2831f;
+    f.current = (state == 3) ? 0.02f : (state == 2 ? 0.5f : 1.2f);
+    f.baseIntensity = (state == 3) ? 0.03f : (state == 2 ? 0.55f : 1.35f);
+    f.buzzTone = 0.35f + 0.5f * hash01((int)(seedOffset * 977.0f));
+    fixtures_.push_back(f);
+}
+
+bool Level::build(const MaterialLibrary& materials, int seed) {
+    (void)materials;
+    seed_ = seed;
+    const float H = ceilingH_;
+    const float t = kWallThickness;
+
+    // ---------------------------------------------------------------- floors
+    floor_.addFloor(-18.0f, -1.6f, 18.0f, 1.6f, 0.0f, 2.4f);     // main corridor
+    floor_.addFloor(4.0f, 1.6f, 12.0f, 9.6f, 0.0f, 2.4f);        // big room
+    floor_.addFloor(-12.0f, -8.6f, -4.0f, -1.6f, 0.0f, 2.4f);    // small room
+    floor_.addFloor(13.0f, 1.6f, 16.4f, 12.0f, 0.0f, 2.4f);      // north corridor
+
+    ceiling_.addCeiling(-18.0f, -1.6f, 18.0f, 1.6f, H, 0.6f);
+    ceiling_.addCeiling(4.0f, 1.6f, 12.0f, 9.6f, H, 0.6f);
+    ceiling_.addCeiling(-12.0f, -8.6f, -4.0f, -1.6f, H, 0.6f);
+    ceiling_.addCeiling(13.0f, 1.6f, 16.4f, 12.0f, H, 0.6f);
+
+    // ----------------------------------------------------------------- walls
+    // Corridor south wall (z = -1.6) with the small-room doorway.
+    wallX(wallA_, wallB_, trim_, -18.0f, 18.0f, -1.6f, 0.0f, H,
+          {{-8.6f, -7.4f, kDoorTop}}, true);
+    // Corridor north wall (z = +1.6): big-room doorway, then the open corner
+    // where the north corridor begins, then the last stretch.
+    wallX(wallA_, wallB_, trim_, -18.0f, 13.0f, 1.6f, 0.0f, H,
+          {{7.2f, 8.4f, kDoorTop}}, true);
+    wallX(wallA_, wallB_, trim_, 16.4f, 18.0f, 1.6f, 0.0f, H, {}, true);
+    // West end and east end of the corridor; east end holds a door.
+    wallZ(wallA_, wallB_, trim_, -1.6f, 1.6f, -18.0f, 0.0f, H, {}, true);
+    wallZ(wallA_, wallB_, trim_, -1.6f, 1.6f, 18.0f, 0.0f, H, {{-0.5f, 0.5f, 2.15f}}, true);
+    // Big room.
+    wallZ(wallA_, wallB_, trim_, 1.6f, 9.6f, 4.0f, 0.0f, H, {}, true);
+    wallZ(wallA_, wallB_, trim_, 1.6f, 9.6f, 12.0f, 0.0f, H, {}, true);
+    wallX(wallA_, wallB_, trim_, 4.0f, 12.0f, 9.6f, 0.0f, H, {}, true);
+    // Small room.
+    wallZ(wallA_, wallB_, trim_, -8.6f, -1.6f, -12.0f, 0.0f, H, {}, true);
+    wallZ(wallA_, wallB_, trim_, -8.6f, -1.6f, -4.0f, 0.0f, H, {}, true);
+    wallX(wallA_, wallB_, trim_, -12.0f, -4.0f, -8.6f, 0.0f, H, {}, true);
+    // North corridor.
+    wallZ(wallA_, wallB_, trim_, 1.6f, 12.0f, 13.0f, 0.0f, H, {}, true);
+    wallZ(wallA_, wallB_, trim_, 1.6f, 12.0f, 16.4f, 0.0f, H, {}, true);
+    wallX(wallA_, wallB_, trim_, 13.0f, 16.4f, 12.0f, 0.0f, H, {}, true);
+
+    // Columns in the big room.
+    for (int i = 0; i < 4; i++) {
+        float cx = (i % 2 == 0) ? 6.4f : 9.6f;
+        float cz = (i < 2) ? 4.6f : 6.8f;
+        wallA_.addBox({cx - 0.24f, 0.0f, cz - 0.24f}, {cx + 0.24f, H, cz + 0.24f}, 2.4f, true, 0x3F);
+        trim_.addBox({cx - 0.28f, 0.0f, cz - 0.28f}, {cx + 0.28f, 0.12f, cz + 0.28f}, 0.5f, false, 0x3F);
+    }
+
+    // -------------------------------------------------------------- fixtures
+    const float corridorXs[] = {-16.0f, -12.0f, -8.0f, -4.0f, 0.0f, 4.0f, 8.0f, 12.0f, 16.0f};
+    int idx = 0;
+    for (float x : corridorXs) {
+        int state = 0;
+        float r = hash01(seed * 131 + idx * 17);
+        if (r > 0.92f) state = 3;
+        else if (r > 0.78f) state = 2;
+        else if (r > 0.60f) state = 1;
+        addFixture(housings_, x, 0.0f, state, hash01(seed * 7 + idx));
+        idx++;
+    }
+    const float roomFixtures[][2] = {{6.4f, 3.4f}, {9.6f, 6.0f}, {6.4f, 8.4f}, {-10.0f, -5.0f}, {-6.0f, -5.0f},
+                                     {14.7f, 5.0f}, {14.7f, 10.0f}};
+    for (auto& rf : roomFixtures) {
+        int state = (hash01(seed * 31 + idx * 13) > 0.75f) ? 1 : 0;
+        addFixture(housings_, rf[0], rf[1], state, hash01(seed * 11 + idx));
+        idx++;
+    }
+
+    // ----------------------------------------------------------------- doors
+    // Door at the east dead end, swings into the corridor.
+    Door east;
+    east.hinge = glm::vec3(17.85f, 0.0f, -0.5f);
+    east.width = 1.0f;
+    east.height = 2.15f;
+    east.baseAngle = glm::radians(-90.0f);
+    east.angle = east.baseAngle;
+    east.targetAngle = east.baseAngle;
+    east.openSign = -1.0f;
+    east.name = "EAST DOOR";
+    doors_.push_back(east);
+
+    // Door into the big room.
+    Door room;
+    room.hinge = glm::vec3(7.2f, 0.0f, 1.6f);
+    room.width = 1.1f;
+    room.height = 2.15f;
+    room.baseAngle = 0.0f;
+    room.angle = 0.0f;
+    room.targetAngle = 0.0f;
+    room.openSign = -1.0f;
+    room.name = "ROOM DOOR";
+    doors_.push_back(room);
+
+    // ----------------------------------------------------------- inspectables
+    Inspectable note;
+    note.position = glm::vec3(16.28f, 1.45f, 8.0f);
+    note.normal = glm::vec3(-1.0f, 0.0f, 0.0f);
+    note.prompt = "READ NOTE";
+    note.title = "MAINTENANCE NOTE";
+    note.body =
+        "PANEL 4 KEEPS TRIPPING. DO NOT RESET IT.\n\n"
+        "We are not the ones turning the lights off.\n"
+        "Check the ballast before you touch anything.\n"
+        "- M.";
+    inspectables_.push_back(note);
+
+    Inspectable hatch;
+    hatch.position = glm::vec3(14.7f, 1.25f, 11.88f);
+    hatch.normal = glm::vec3(0.0f, 0.0f, -1.0f);
+    hatch.prompt = "INSPECT PANEL";
+    hatch.title = "SERVICE HATCH";
+    hatch.body =
+        "The access hatch has been sealed with expanding foam from the inside.\n"
+        "Someone scratched the same four letters into the paint over and over.";
+    inspectables_.push_back(hatch);
+
+    // ------------------------------------------------------------ build meshes
+    wallAMesh_ = wallA_.build();
+    wallBMesh_ = wallB_.build();
+    floorMesh_ = floor_.build();
+    ceilingMesh_ = ceiling_.build();
+    trimMesh_ = trim_.build();
+    metalMesh_ = metal_.build();
+    housingMesh_ = housings_.build();
+
+    // Door panel: extends +X from the hinge, hinged at the origin.
+    {
+        GeometryBuilder g;
+        g.addBox({0.0f, 0.015f, -0.025f}, {1.0f, 2.15f, 0.025f}, 1.0f, false, 0x3F);
+        for (int side = 0; side < 2; side++) {
+            float z0 = (side == 0) ? 0.025f : -0.033f;
+            float z1 = (side == 0) ? 0.033f : -0.025f;
+            g.addBox({0.13f, 1.28f, z0}, {0.87f, 1.98f, z1}, 1.0f, false, 0x3F);
+            g.addBox({0.13f, 0.16f, z0}, {0.87f, 1.12f, z1}, 1.0f, false, 0x3F);
+        }
+        g.addBox({0.02f, 0.015f, 0.025f}, {0.98f, 0.14f, 0.031f}, 1.0f, false, 0x3F);
+        g.addBox({0.02f, 0.015f, -0.031f}, {0.98f, 0.14f, -0.025f}, 1.0f, false, 0x3F);
+        doorMesh_ = g.build();
+
+        GeometryBuilder h;
+        for (int side = 0; side < 2; side++) {
+            float z0 = (side == 0) ? 0.025f : -0.115f;
+            float z1 = (side == 0) ? 0.115f : -0.025f;
+            h.addBox({0.855f, 1.02f, z0}, {0.905f, 1.06f, z1}, 1.0f, false, 0x3F);
+            h.addBox({0.855f, 0.72f, z0 + (side == 0 ? 0.0f : 0.06f)},
+                     {0.905f, 1.06f, z1 - (side == 0 ? 0.06f : 0.0f)}, 1.0f, false, 0x3F);
+        }
+        doorHandleMesh_ = h.build();
+    }
+    // Diffuser: unit quad in XZ facing down.
+    {
+        GeometryBuilder g;
+        g.addBox({-0.5f, -0.005f, -0.5f}, {0.5f, 0.005f, 0.5f}, 1.0f, false, 0x3F);
+        diffuserMesh_ = g.build();
+    }
+    // Paper note: 0.21 x 0.297 on the wall.
+    {
+        GeometryBuilder g;
+        g.addBox({-0.105f, -0.148f, -0.003f}, {0.105f, 0.148f, 0.003f}, 0.3f, false, 0x3F);
+        noteMesh_ = g.build();
+    }
+    // Hatch panel.
+    {
+        GeometryBuilder g;
+        g.addBox({-0.45f, -0.35f, -0.02f}, {0.45f, 0.35f, 0.02f}, 0.6f, false, 0x3F);
+        hatchMesh_ = g.build();
+    }
+
+    // ------------------------------------------------------------ collision
+    collision_.clear();
+    for (const AABB& b : wallA_.collisionBoxes()) collision_.add(b);
+    for (const AABB& b : wallB_.collisionBoxes()) collision_.add(b);
+    for (const AABB& b : floor_.collisionBoxes()) collision_.add(b);
+    for (const AABB& b : ceiling_.collisionBoxes()) collision_.add(b);
+    for (const AABB& b : housings_.collisionBoxes()) collision_.add(b);
+
+    // Door collision boxes are updated as the doors swing.
+    for (Door& d : doors_) {
+        AABB box;
+        box.min = glm::vec3(d.hinge.x - 0.05f, 0.0f, d.hinge.z - 0.05f);
+        box.max = glm::vec3(d.hinge.x + 0.05f, d.height, d.hinge.z + 0.05f);
+        d.collisionIndex = (int)collision_.boxes().size();
+        collision_.add(box);
+        updateDoorCollision(d);
+    }
+    // The note and hatch panels are inspectable surfaces, not obstacles.
+    for (Inspectable& ins : inspectables_) {
+        AABB box;
+        glm::vec3 half(0.12f, 0.16f, 0.12f);
+        if (std::fabs(ins.normal.x) > 0.5f) half = glm::vec3(0.03f, 0.16f, 0.12f);
+        else if (std::fabs(ins.normal.z) > 0.5f) half = glm::vec3(0.12f, 0.16f, 0.03f);
+        box.min = ins.position - half;
+        box.max = ins.position + half;
+        ins.collisionIndex = (int)collision_.boxes().size();
+        collision_.add(box);
+    }
+
+    spawnPos_ = glm::vec3(-15.0f, 0.0f, 0.0f);
+    spawnYaw_ = 0.0f;   // facing +X down the corridor
+    LOG_INFO("level built: %zu wall verts, %zu fixtures, %zu doors, %zu collision boxes",
+             wallA_.vertexCount() + wallB_.vertexCount(), fixtures_.size(), doors_.size(),
+             collision_.boxes().size());
+    return true;
+}
+
+void Level::destroy() {
+    wallAMesh_.destroy(); wallBMesh_.destroy(); floorMesh_.destroy(); ceilingMesh_.destroy();
+    trimMesh_.destroy(); metalMesh_.destroy(); housingMesh_.destroy(); hatchMesh_.destroy();
+    doorMesh_.destroy(); doorHandleMesh_.destroy(); diffuserMesh_.destroy(); noteMesh_.destroy();
+}
+
+void Level::updateDoorCollision(Door& d) {
+    if (d.collisionIndex < 0) return;
+    glm::vec3 dir(std::cos(d.angle), 0.0f, -std::sin(d.angle));
+    glm::vec3 p0 = d.hinge;
+    glm::vec3 p1 = d.hinge + dir * d.width;
+    AABB box;
+    box.min = glm::vec3(std::min(p0.x, p1.x) - 0.06f, 0.0f, std::min(p0.z, p1.z) - 0.06f);
+    box.max = glm::vec3(std::max(p0.x, p1.x) + 0.06f, d.height, std::max(p0.z, p1.z) + 0.06f);
+    if (d.collisionIndex < (int)collision_.boxes().size()) collision_.boxes()[d.collisionIndex] = box;
+}
+
+void Level::update(float dt, float time, const glm::vec3& playerPos) {
+    // Doors swing smoothly toward their target angle.
+    for (Door& d : doors_) {
+        float diff = d.targetAngle - d.angle;
+        float step = 2.4f * dt;
+        if (std::fabs(diff) <= step) d.angle = d.targetAngle;
+        else d.angle += (diff > 0 ? step : -step);
+        updateDoorCollision(d);
+    }
+
+    // Fluorescent behaviour: each fixture on its own irregular schedule.
+    lights_.clear();
+    for (size_t i = 0; i < fixtures_.size(); i++) {
+        Fixture& f = fixtures_[i];
+        float target = f.baseIntensity;
+        if (f.state == 1) {
+            float t = time * 0.9f + f.phase;
+            float bucket = std::floor(t * 3.0f);
+            float r = hash01((int)bucket * 7 + (int)(f.phase * 1000.0f));
+            float wobble = 0.9f + 0.1f * std::sin(t * 21.0f);
+            if (r > 0.86f) target = 0.12f;          // brief dropout
+            else if (r > 0.72f) target = 0.55f;     // brown-out
+            target *= wobble;
+        } else if (f.state == 0) {
+            target = 0.97f + 0.03f * std::sin(time * 7.0f + f.phase);
+        }
+        float blend = (f.state == 1) ? 18.0f : 4.0f;
+        f.current += (target - f.current) * std::min(1.0f, blend * dt);
+
+        Light l;
+        l.position = f.position;
+        l.color = f.color;
+        l.intensity = f.current;
+        l.range = f.range;
+        lights_.push_back(l);
+    }
+}
+
+void Level::draw(Renderer& renderer, const MaterialLibrary& materials) {
+    const glm::mat4 identity(1.0f);
+
+    renderer.submit(floorMesh_, materials.carpet.material, identity);
+    renderer.submit(ceilingMesh_, materials.ceiling.material, identity);
+    renderer.submit(wallAMesh_, materials.wallpaperA.material, identity);
+    renderer.submit(wallBMesh_, materials.wallpaperB.material, identity);
+    renderer.submit(trimMesh_, materials.trim.material, identity);
+    renderer.submit(metalMesh_, materials.metal.material, identity);
+    renderer.submit(housingMesh_, materials.metal.material, identity);
+
+    // Diffusers glow with their fixture.
+    Material diffuser = materials.diffuser.material;
+    for (const Fixture& f : fixtures_) {
+        glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(f.position.x, ceilingH_ - 0.079f, f.position.z));
+        model = glm::scale(model, glm::vec3(1.20f, 1.0f, 0.32f));
+        diffuser.emissive = 0.10f + 1.15f * f.current;
+        renderer.submit(diffuserMesh_, diffuser, model);
+    }
+
+    // Doors.
+    for (const Door& d : doors_) {
+        glm::mat4 model = glm::translate(glm::mat4(1.0f), d.hinge);
+        model = glm::rotate(model, d.angle, glm::vec3(0, 1, 0));
+        model = glm::scale(model, glm::vec3(d.width, d.height / 2.15f, 1.0f));
+        renderer.submit(doorMesh_, materials.door.material, model);
+        renderer.submit(doorHandleMesh_, materials.metal.material, model);
+    }
+
+    // Paper and hatch details.
+    for (const Inspectable& ins : inspectables_) {
+        glm::mat4 model = glm::translate(glm::mat4(1.0f), ins.position);
+        if (ins.prompt == "READ NOTE") {
+            float yaw = std::atan2(ins.normal.x, ins.normal.z);
+            model = glm::rotate(model, yaw, glm::vec3(0, 1, 0));
+            renderer.submit(noteMesh_, materials.paper.material, model);
+        } else {
+            float yaw = std::atan2(ins.normal.x, ins.normal.z);
+            model = glm::rotate(model, yaw, glm::vec3(0, 1, 0));
+            renderer.submit(hatchMesh_, materials.hatch.material, model);
+        }
+    }
+}
