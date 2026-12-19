@@ -22,6 +22,9 @@ struct Args {
     int width = 0;
     int height = 0;
     int preset = -1;
+    int walkSeconds = 0;
+    bool endless = true;
+    bool still = false;
     int seed = 20261218;
     bool headless = false;
     bool menu = true;
@@ -48,6 +51,10 @@ Args parseArgs(int argc, char** argv) {
         else if (arg == "--fullscreen") a.fullscreen = true;
         else if (arg == "--selftest") a.selfTest = true;
         else if (arg == "--level") a.levelMode = next("proc");
+        else if (arg == "--endless") a.endless = true;
+        else if (arg == "--bounded") a.endless = false;
+        else if (arg == "--walk") a.walkSeconds = std::atoi(next("600"));
+        else if (arg == "--still") a.still = true;
         else if (arg == "--plan") a.planPath = next("plan.png");
         else if (arg == "--audit") a.auditSeeds = std::atoi(next("100"));
     }
@@ -126,10 +133,13 @@ int runGame(int argc, char** argv) {
     GameOptions options;
     options.benchFrames = args.benchFrames;
     options.preset = args.preset;
+    options.walkSeconds = args.walkSeconds;
+    options.still = args.still;
     options.shotDir = args.shotDir;
     options.seed = args.seed;
     options.startInMenu = args.menu;
     options.fixedLevel = (args.levelMode == "fixed");
+    options.endless = args.endless && !options.fixedLevel;
 
     Game game;
     if (!game.init(platform, options)) {
@@ -177,7 +187,9 @@ int runGame(int argc, char** argv) {
         logShutdown();
         return 0;
     }
-    if (args.benchFrames > 0) {
+    if (args.walkSeconds > 0) {
+        game.runWalkTest(args.walkSeconds);
+    } else if (args.benchFrames > 0) {
         game.runBenchmark(args.benchFrames);
     } else if (!args.shotDir.empty()) {
         game.runShotCapture(args.shotDir);

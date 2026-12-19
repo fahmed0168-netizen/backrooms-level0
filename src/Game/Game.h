@@ -17,6 +17,9 @@ struct GameOptions {
     bool startInMenu = true;
     bool applyVsync = true;
     bool fixedLevel = false;   // --level fixed: the hand-built test layout
+    bool endless = true;       // the endless streamed world (the game proper)
+    int  walkSeconds = 0;      // --walk N: stream while walking, then report
+    bool still = false;        // --still: benchmark standing still
     int  preset = -1;          // --preset 0/1/2, -1 keeps the saved setting
 };
 
@@ -26,6 +29,7 @@ public:
     void shutdown();
     void run();
     void runBenchmark(int frames);
+    void runWalkTest(int seconds);   // stream while walking, then report
     void runShotCapture(const std::string& dir);
     int runSelfTest();
     void runPlanRender(const std::string& path);   // top-down map of the generated layout

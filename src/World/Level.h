@@ -4,6 +4,8 @@
 #include "../Graphics/ProceduralTextures.h"
 #include "GeometryBuilder.h"
 #include "Generator.h"
+#include "InfiniteWorld.h"
+#include <map>
 #include <glm/glm.hpp>
 #include <string>
 #include <vector>
@@ -88,6 +90,17 @@ class Level {
 public:
     bool build(const MaterialLibrary& materials, int seed);            // fixed test layout
     bool buildProcedural(const MaterialLibrary& materials, int seed);   // phase 3 generator
+    bool buildEndless(const MaterialLibrary& materials, int seed);      // endless streamed world
+    bool isEndless() const { return endless_; }
+    int loadedCells() const { return (int)cells_.size(); }
+    void updateStreaming(const glm::vec3& playerPos, bool buildAll = false);
+    bool exitPlaced() const { return exitPlaced_; }
+    bool cellsLoadedAt(int cx, int cz) const { return cells_.find(cellKey(cx, cz)) != cells_.end(); }
+    void placeExitCell(int cx, int cz);
+    glm::vec2 maintenanceCell() const { return maintCell_; }
+    glm::vec2 exitCell() const { return exitCell_; }
+    long long cellKey(int cx, int cz) const { return ((long long)cx << 32) ^ (unsigned)cz; }
+    bool isMaintenanceCell(int cx, int cz) const;
     bool isProcedural() const { return procedural_; }
     const Layout& layout() const { return layout_; }
     void destroy();
@@ -170,6 +183,40 @@ private:
     std::vector<Door> doors_;
     std::vector<Inspectable> inspectables_;
     CollisionWorld collision_;
+
+    // Endless world: one chunk per 24 m cell, generated on demand and freed
+    // when the player is far enough away.
+    struct CellChunk {
+        int cx = 0, cz = 0;
+        Layout layout;
+        GeometryBuilder wallA, wallB, wallC, floor, ceiling, trim;
+        Mesh meshWallA, meshWallB, meshWallC, meshFloor, meshCeiling, meshTrim;
+        std::vector<Fixture> fixtures;
+    };
+    // Per-cell feature state, kept for the life of the run so a cell looks the
+    // same when you walk back: which items you took, which notes you read,
+    // whether the panel is up.
+    struct CellState {
+        int panelMask = 0;
+        bool coverOpen = false, hasFuse = false, powered = false, tripped = false;
+        bool cabinetLocked = true, cabinetGranted = false, noteRead = false;
+        std::vector<char> itemTaken;
+    };
+    void buildCell(CellChunk& cell, int seed);
+    void saveActiveCellState();
+    void rebuildCellFeatures();
+    void destroyCell(CellChunk& cell);
+    void rebuildEndlessCollision();
+    std::map<long long, CellChunk> cells_;
+    std::map<long long, CellState> cellStates_;
+    glm::vec2 maintCell_{0.0f, 0.0f};
+    glm::vec2 exitCell_{0.0f, 0.0f};
+    bool exitPlaced_ = false;
+    bool featuresDirty_ = true;
+    glm::vec3 viewPos_{0.0f};
+    bool endless_ = false;
+    int cellRadius_ = 1;       // cells loaded around the player
+    int cellKeepRadius_ = 2;   // cells kept before being freed
 
     std::vector<TileChunk> tiles_;
     Layout layout_;

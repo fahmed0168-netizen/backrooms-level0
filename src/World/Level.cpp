@@ -215,6 +215,7 @@ void Level::buildSharedMeshes() {
 }
 
 bool Level::build(const MaterialLibrary& materials, int seed) {
+    endless_ = false;
     (void)materials;
     seed_ = seed;
     const float H = ceilingH_;
@@ -460,6 +461,8 @@ void Level::throwMain() {
 }
 
 void Level::update(float dt, float time, const glm::vec3& playerPos) {
+    viewPos_ = playerPos;
+    if (endless_) updateStreaming(playerPos);
     if (procedural_) streamTiles(playerPos, false);
     if (hasPanel_ && panel_.flashTimer > 0.0f) panel_.flashTimer = std::max(0.0f, panel_.flashTimer - dt);
 
@@ -503,7 +506,17 @@ void Level::update(float dt, float time, const glm::vec3& playerPos) {
 void Level::draw(Renderer& renderer, const MaterialLibrary& materials) {
     const glm::mat4 identity(1.0f);
 
-    if (procedural_) {
+    if (endless_) {
+        for (const auto& kv : cells_) {
+            const CellChunk& cell = kv.second;
+            renderer.submit(cell.meshFloor, materials.carpet.material, identity);
+            renderer.submit(cell.meshCeiling, materials.ceiling.material, identity);
+            renderer.submit(cell.meshWallA, materials.wallpaperA.material, identity);
+            renderer.submit(cell.meshWallB, materials.wallpaperB.material, identity);
+            renderer.submit(cell.meshWallC, materials.wallpaperC.material, identity);
+            renderer.submit(cell.meshTrim, materials.trim.material, identity);
+        }
+    } else if (procedural_) {
         for (const TileChunk& tile : tiles_) {
             if (!tile.built) continue;
             const Material* floorMat = tile.floorVariant == 1 ? &materials.carpetB.material
@@ -527,9 +540,12 @@ void Level::draw(Renderer& renderer, const MaterialLibrary& materials) {
     renderer.submit(metalMesh_, materials.metal.material, identity);
     renderer.submit(housingMesh_, materials.metal.material, identity);
 
-    // Diffusers glow with their fixture.
+    // Diffusers glow with their fixture. Each one is a draw call, so panels
+    // past the fog are skipped: in the endless world there can be hundreds.
     Material diffuser = materials.diffuser.material;
+    const float panelRange = 26.0f;
     for (const Fixture& f : fixtures_) {
+        if (glm::length(glm::vec2(f.position.x - viewPos_.x, f.position.z - viewPos_.z)) > panelRange) continue;
         glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(f.position.x, ceilingH_ - 0.079f, f.position.z));
         model = glm::scale(model, glm::vec3(1.20f, 1.0f, 0.32f));
         diffuser.emissive = 0.12f + 1.45f * f.current;
@@ -781,6 +797,353 @@ void Level::streamTiles(const glm::vec3& playerPos, bool buildAll) {
     }
 }
 
+// ===========================================================================
+// Endless world: cells generated on demand, freed behind the player.
+// ===========================================================================
+
+void Level::buildCell(CellChunk& cell, int seed) {
+    world::generateCell(seed, cell.cx, cell.cz, cell.layout);
+    const float ox = (float)cell.cx * world::kCellSize;
+    const float oz = (float)cell.cz * world::kCellSize;
+    const float H = ceilingH_;
+
+    // Floor and ceiling over the whole cell.
+    cell.floor.addFloor(cell.layout.boundsMin.x + ox, cell.layout.boundsMin.y + oz,
+                        cell.layout.boundsMax.x + ox, cell.layout.boundsMax.y + oz, 0.0f, 1.0f, true);
+    cell.ceiling.addCeiling(cell.layout.boundsMin.x + ox, cell.layout.boundsMin.y + oz,
+                            cell.layout.boundsMax.x + ox, cell.layout.boundsMax.y + oz, H, 0.9f, true);
+
+    // Walls, with the shared doorways cut out. Each edge belongs to one of the
+    // two cells that share it - this cell owns its -Z and -X edges - so a
+    // boundary is built once, not twice.
+    for (const WallRun& w : cell.layout.walls) {
+        bool northOrEast = (w.alongX && std::fabs(w.fixed - world::kCellSize) < 0.01f) ||
+                           (!w.alongX && std::fabs(w.fixed - world::kCellSize) < 0.01f);
+        if (northOrEast) continue;
+        std::vector<Span> solid, lintels;
+        splitWall(w, solid, lintels);
+        int variant = 0;
+        for (const Span& sp : solid) {
+            GeometryBuilder& g = (variant++ % 3 == 0) ? cell.wallA : (variant % 3 == 1 ? cell.wallB : cell.wallC);
+            if (w.alongX)
+                g.addWallX(sp.a + ox, sp.b + ox, w.fixed + oz, 0.0f, w.height, kWallThickness, 2.4f, true);
+            else
+                g.addWallZ(sp.a + oz, sp.b + oz, w.fixed + ox, 0.0f, w.height, kWallThickness, 2.4f, true);
+            cell.trim.addBox(w.alongX ? glm::vec3(sp.a + ox, 0.0f, w.fixed + oz - 0.09f)
+                                      : glm::vec3(w.fixed + ox - 0.09f, 0.0f, sp.a + oz),
+                             w.alongX ? glm::vec3(sp.b + ox, 0.11f, w.fixed + oz + 0.09f)
+                                      : glm::vec3(w.fixed + ox + 0.09f, 0.11f, sp.b + oz),
+                             0.5f, false, 0x3F);
+        }
+        for (const Span& sp : lintels) {
+            if (w.alongX)
+                cell.wallA.addWallX(sp.a + ox, sp.b + ox, w.fixed + oz, 2.2f, w.height, kWallThickness, 2.4f,
+                                    true);
+            else
+                cell.wallA.addWallZ(sp.a + oz, sp.b + oz, w.fixed + ox, 2.2f, w.height, kWallThickness, 2.4f,
+                                    true);
+        }
+    }
+
+    // One fixture per generated panel.
+    cell.fixtures.clear();
+    for (const glm::vec3& p : cell.layout.fixtures) {
+        Fixture f;
+        f.position = glm::vec3(p.x + ox, H - 0.16f, p.z + oz);
+        f.state = 0;
+        f.baseIntensity = 1.55f;
+        f.current = 1.2f;
+        f.range = 8.0f;
+        cell.fixtures.push_back(f);
+    }
+
+    cell.meshWallA = cell.wallA.build();
+    cell.meshWallB = cell.wallB.build();
+    cell.meshWallC = cell.wallC.build();
+    cell.meshFloor = cell.floor.build();
+    cell.meshCeiling = cell.ceiling.build();
+    cell.meshTrim = cell.trim.build();
+}
+
+void Level::destroyCell(CellChunk& cell) {
+    cell.meshWallA.destroy();
+    cell.meshWallB.destroy();
+    cell.meshWallC.destroy();
+    cell.meshFloor.destroy();
+    cell.meshCeiling.destroy();
+    cell.meshTrim.destroy();
+}
+
+bool Level::isMaintenanceCell(int cx, int cz) const {
+    return (float)cx == maintCell_.x && (float)cz == maintCell_.y;
+}
+
+void Level::placeExitCell(int cx, int cz) {
+    exitCell_ = glm::vec2((float)cx, (float)cz);
+    exitPlaced_ = true;
+    featuresDirty_ = true;
+    LOG_INFO("endless: exit placed in cell (%d, %d)", cx, cz);
+}
+
+// Writes whatever the player has done to the maintenance cell back into its
+// saved state before the cell is rebuilt or unloaded.
+void Level::saveActiveCellState() {
+    if (!hasPanel_) return;
+    CellState& st = cellStates_[cellKey((int)maintCell_.x, (int)maintCell_.y)];
+    const BreakerPanel& p = panel_;
+    st.panelMask = p.mask;
+    st.coverOpen = p.coverOpen;
+    st.hasFuse = p.hasFuse;
+    st.powered = p.powered;
+    st.tripped = p.tripped;
+    st.itemTaken.assign(items_.size(), 0);
+    for (size_t i = 0; i < items_.size() && i < st.itemTaken.size(); i++)
+        st.itemTaken[i] = items_[i].taken ? 1 : 0;
+    for (const Inspectable& ins : inspectables_) {
+        if (ins.grantsItem >= 0) {
+            st.cabinetLocked = ins.locked;
+            st.cabinetGranted = ins.granted;
+        } else if (ins.prompt == "READ NOTE") {
+            st.noteRead = ins.read;
+        }
+    }
+}
+
+// Rebuilds the interactive features of the loaded cells: the maintenance cell
+// gets its panel, cabinet, note and items, with the state the player left them
+// in. Everything is placed from the cell's own coordinates, so it comes back
+// exactly where it was.
+void Level::rebuildCellFeatures() {
+    inspectables_.clear();
+    items_.clear();
+    hasPanel_ = false;
+    panel_ = BreakerPanel{};
+
+    if (isMaintenanceCell((int)maintCell_.x, (int)maintCell_.y)) {
+        auto it = cells_.find(cellKey((int)maintCell_.x, (int)maintCell_.y));
+        if (it != cells_.end()) {
+            const CellChunk& cell = it->second;
+            const float ox = (float)cell.cx * world::kCellSize;
+            const float oz = (float)cell.cz * world::kCellSize;
+            CellState& st = cellStates_[cellKey(cell.cx, cell.cz)];
+
+            // Panel, cabinet, note and items sit at fixed points inside the cell.
+            glm::vec3 panelPos(ox + 6.0f, 0.0f, oz + 6.0f);
+            glm::vec3 panelNormal(1.0f, 0.0f, 0.0f);
+            panel_.position = panelPos;
+            panel_.normal = panelNormal;
+            panel_.zone = 1;
+            panel_.circuits = 4;
+            int c1 = (seed_ % 4 + 4) % 4;
+            int c2 = (c1 + 1 + (seed_ / 7) % 3) % 4;
+            if (c2 == c1) c2 = (c1 + 1) % 4;
+            panel_.requiredMask = (1 << c1) | (1 << c2);
+            panel_.mask = st.panelMask;
+            panel_.coverOpen = st.coverOpen;
+            panel_.hasFuse = st.hasFuse;
+            panel_.powered = st.powered;
+            panel_.tripped = st.tripped;
+            panel_.collisionIndex = (int)collision_.boxes().size();
+            collision_.add({{panelPos.x - 0.32f, 0.0f, panelPos.z - 0.32f},
+                            {panelPos.x + 0.64f, 1.95f, panelPos.z + 0.32f}});
+            hasPanel_ = true;
+
+            Inspectable cab;
+            cab.position = glm::vec3(ox + 9.0f, 0.0f, oz + 6.0f);
+            cab.normal = glm::vec3(-1.0f, 0.0f, 0.0f);
+            cab.prompt = "OPEN CABINET";
+            cab.title = "SUPPLY CABINET";
+            cab.locked = st.cabinetLocked;
+            cab.requiresItem = (int)ItemKind::Key;
+            cab.grantsItem = (int)ItemKind::Fuse;
+            cab.granted = st.cabinetGranted;
+            cab.lockedBody =
+                "A steel supply cabinet, padlocked through the handle.\n\n"
+                "The lock is cheap and the hasp is bent. It would open with the right key.";
+            cab.body =
+                "The padlock comes away in your hand.\n\n"
+                "Inside: a coil of wire, three dead ballasts, and a ceramic cartridge fuse\n"
+                "in a cardboard sleeve. You take the fuse.";
+            cab.collisionIndex = (int)collision_.boxes().size();
+            collision_.add({{cab.position.x - 0.32f, 0.0f, cab.position.z - 0.32f},
+                            {cab.position.x + 0.02f, 1.32f, cab.position.z + 0.32f}});
+            inspectables_.push_back(cab);
+
+            char body[640];
+            std::snprintf(body, sizeof(body),
+                          "THIS WING IS ON ITS OWN LEG.\n\n"
+                          "CIRCUIT %d AND CIRCUIT %d ARE THE ONLY ONES HOLDING.\n"
+                          "PUT ANYTHING ELSE UP AND THE MAIN DROPS THE WHOLE WING.\n\n"
+                          "SPARE FUSE IS IN THE LOCKED CABINET. THE KEY WENT WITH\n"
+                          "THE LAST SHIFT.\n"
+                          "- M.",
+                          c1 + 1, c2 + 1);
+            Inspectable note;
+            note.position = glm::vec3(ox + 4.0f, 1.45f, oz + 0.16f);
+            note.normal = glm::vec3(0.0f, 0.0f, 1.0f);
+            note.prompt = "READ NOTE";
+            note.title = "PANEL LOG";
+            note.body = body;
+            note.read = st.noteRead;
+            note.collisionIndex = (int)collision_.boxes().size();
+            collision_.add({{note.position.x - 0.12f, note.position.y - 0.16f, note.position.z - 0.04f},
+                            {note.position.x + 0.12f, note.position.y + 0.16f, note.position.z + 0.04f}});
+            inspectables_.push_back(note);
+
+            auto addItem = [&](ItemKind kind, const char* name, const char* desc, const glm::vec3& pos) {
+                Item it;
+                it.kind = kind;
+                it.name = name;
+                it.description = desc;
+                it.position = pos;
+                size_t idx = items_.size();
+                if (idx < st.itemTaken.size()) it.taken = st.itemTaken[idx] != 0;
+                items_.push_back(it);
+            };
+            addItem(ItemKind::Screwdriver, "FLATHEAD SCREWDRIVER",
+                    "A worn flathead. The panel cover is held on by two of these.",
+                    panelPos + panelNormal * 1.0f + glm::vec3(0.0f, 0.055f, 0.0f));
+            addItem(ItemKind::Key, "BRASS KEY",
+                    "A small brass key on a wire ring. It would fit a cheap cabinet lock.",
+                    glm::vec3(ox + 9.0f, 0.055f, oz + 8.0f));
+            addItem(ItemKind::Battery, "BATTERY", "A part-used cell. The flashlight takes these.",
+                    glm::vec3(ox + 14.0f, 0.055f, oz + 12.0f));
+        }
+    }
+
+    // The exit, once it has been earned, sits in its own cell.
+    if (exitPlaced_) {
+        auto it = cells_.find(cellKey((int)exitCell_.x, (int)exitCell_.y));
+        if (it != cells_.end()) {
+            const CellChunk& cell = it->second;
+            const float ox = (float)cell.cx * world::kCellSize;
+            const float oz = (float)cell.cz * world::kCellSize;
+            // Keep the sign off the doorway in that edge.
+            float gate = world::edgeGate(seed_, cell.cx, cell.cz, 0);
+            float mx = (gate < world::kCellSize * 0.5f) ? 18.0f : 6.0f;
+            exitMarkerPos_ = glm::vec3(ox + mx, 2.42f, oz + 0.20f);
+            exitMarkerYaw_ = 0.0f;
+            hasExitMarker_ = true;
+
+            Inspectable exitNote;
+            exitNote.position = glm::vec3(ox + mx + 1.4f, 1.5f, oz + 0.18f);
+            exitNote.normal = glm::vec3(0.0f, 0.0f, 1.0f);
+            exitNote.prompt = "EXAMINE EXIT";
+            exitNote.title = "LEVEL 0 EXIT";
+            exitNote.body =
+                "A service door, propped open a hand's width.\n\n"
+                "The sign above it is the only green thing in the building.\n"
+                "Cold air comes through the gap, and it smells of rain.";
+            exitNote.collisionIndex = (int)collision_.boxes().size();
+            collision_.add({{exitNote.position.x - 0.12f, exitNote.position.y - 0.16f,
+                             exitNote.position.z - 0.04f},
+                            {exitNote.position.x + 0.12f, exitNote.position.y + 0.16f,
+                             exitNote.position.z + 0.04f}});
+            inspectables_.push_back(exitNote);
+        } else {
+            hasExitMarker_ = false;
+        }
+    } else {
+        hasExitMarker_ = false;
+    }
+    featuresDirty_ = false;
+}
+
+void Level::rebuildEndlessCollision() {
+    collision_.clear();
+    fixtures_.clear();
+    for (auto& kv : cells_) {
+        CellChunk& cell = kv.second;
+        const float ox = (float)cell.cx * world::kCellSize;
+        const float oz = (float)cell.cz * world::kCellSize;
+        collision_.add({{cell.layout.boundsMin.x + ox, -0.4f, cell.layout.boundsMin.y + oz},
+                        {cell.layout.boundsMax.x + ox, 0.0f, cell.layout.boundsMax.y + oz}});
+        collision_.add({{cell.layout.boundsMin.x + ox, ceilingH_, cell.layout.boundsMin.y + oz},
+                        {cell.layout.boundsMax.x + ox, ceilingH_ + 0.3f, cell.layout.boundsMax.y + oz}});
+        for (const WallRun& w : cell.layout.walls) {
+            bool northOrEast = (w.alongX && std::fabs(w.fixed - world::kCellSize) < 0.01f) ||
+                               (!w.alongX && std::fabs(w.fixed - world::kCellSize) < 0.01f);
+            if (northOrEast) continue;
+            std::vector<Span> solid, lintels;
+            splitWall(w, solid, lintels);
+            const float t = kWallThickness * 0.5f;
+            for (const Span& sp : solid) {
+                if (w.alongX)
+                    collision_.add({{sp.a + ox, 0.0f, w.fixed + oz - t}, {sp.b + ox, w.height, w.fixed + oz + t}});
+                else
+                    collision_.add({{w.fixed + ox - t, 0.0f, sp.a + oz}, {w.fixed + ox + t, w.height, sp.b + oz}});
+            }
+            for (const Span& sp : lintels) {
+                if (w.alongX)
+                    collision_.add({{sp.a + ox, 2.2f, w.fixed + oz - t}, {sp.b + ox, w.height, w.fixed + oz + t}});
+                else
+                    collision_.add({{w.fixed + ox - t, 2.2f, sp.a + oz}, {w.fixed + ox + t, w.height, sp.b + oz}});
+            }
+        }
+        for (const Fixture& f : cell.fixtures) fixtures_.push_back(f);
+    }
+    rebuildCellFeatures();
+}
+
+bool Level::buildEndless(const MaterialLibrary& materials, int seed) {
+    (void)materials;
+    endless_ = true;
+    procedural_ = false;
+    ceilingH_ = 2.72f;
+    seed_ = seed;
+    for (auto& kv : cells_) destroyCell(kv.second);
+    cells_.clear();
+    spawnPos_ = glm::vec3(world::kCellSize * 0.5f, 0.0f, world::kCellSize * 0.5f);
+    spawnYaw_ = 0.0f;
+    maintCell_ = glm::vec2(0.0f, 0.0f);
+    cellStates_.clear();
+    exitPlaced_ = false;
+    exitCell_ = glm::vec2(0.0f, 0.0f);
+    buildSharedMeshes();
+    updateStreaming(spawnPos_, true);   // the starting ring is built in one go
+    LOG_INFO("endless world: %zu cells loaded, %zu fixtures", cells_.size(), fixtures_.size());
+    return true;
+}
+
+void Level::updateStreaming(const glm::vec3& playerPos, bool buildAll) {
+    if (!endless_) return;
+    const int pcx = (int)std::floor(playerPos.x / world::kCellSize);
+    const int pcz = (int)std::floor(playerPos.z / world::kCellSize);
+    bool changed = false;
+
+    // Load everything within the load radius.
+    int built = 0;
+    for (int dz = -cellRadius_; dz <= cellRadius_ && (buildAll || built < 1); dz++) {
+        for (int dx = -cellRadius_; dx <= cellRadius_ && (buildAll || built < 1); dx++) {
+            int cx = pcx + dx, cz = pcz + dz;
+            long long key = ((long long)cx << 32) ^ (unsigned)cz;
+            if (cells_.find(key) != cells_.end()) continue;
+            CellChunk cell;
+            cell.cx = cx;
+            cell.cz = cz;
+            buildCell(cell, seed_);
+            cells_.emplace(key, std::move(cell));
+            changed = true;
+            built++;
+        }
+    }
+    // Free everything beyond the keep radius.
+    for (auto it = cells_.begin(); it != cells_.end();) {
+        int dx = it->second.cx - pcx, dz = it->second.cz - pcz;
+        if (std::abs(dx) > cellKeepRadius_ || std::abs(dz) > cellKeepRadius_) {
+            destroyCell(it->second);
+            it = cells_.erase(it);
+            changed = true;
+        } else {
+            ++it;
+        }
+    }
+    if (changed) {
+        saveActiveCellState();
+        rebuildEndlessCollision();
+    }
+}
+
 void Level::addProceduralCollision() {
     collision_.clear();
     const float t = kWallThickness * 0.5f;
@@ -809,6 +1172,7 @@ void Level::addProceduralCollision() {
 bool Level::buildProcedural(const MaterialLibrary& materials, int seed) {
     (void)materials;
     procedural_ = true;
+    endless_ = false;
     ceilingH_ = 2.72f;
 
     std::string reason;

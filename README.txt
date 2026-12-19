@@ -1,5 +1,5 @@
 THE BACKROOMS: LEVEL 0
-Build 1.0.2
+Build 1.0.3
 
 HOW TO RUN
   1. Unzip this folder anywhere. Keep the files together.
@@ -28,6 +28,16 @@ CONTROLS
   F8           encounters on/off
   F3           debug overlay (fps, frame time, position)
   F11 or Alt+Enter   fullscreen (borderless at your desktop resolution)
+
+THE WORLD
+  Level 0 is endless. The world is generated in 24 m cells around you as you
+  walk and freed behind you, so it never runs out and never grows in memory.
+  Walk back the way you came and it is exactly as you left it: the same rooms,
+  the same notes, the same panel, the items you did not take.
+  Somewhere near where you start there is a maintenance cell with a breaker
+  panel, a padlocked cabinet and a note that says which circuits hold. Get the
+  panel up and read the log, and a way out appears one or two cells away, under
+  the only green sign in the building.
 
 HOW TO PLAY
   You wake in a yellow room. Find your way out.
