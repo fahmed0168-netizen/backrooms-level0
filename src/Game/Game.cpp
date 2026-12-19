@@ -26,7 +26,7 @@ const glm::vec4 kPanel(0.035f, 0.033f, 0.028f, 0.88f);
 const char* kResolutionLabels[] = {"1280 x 720", "800 x 600", "1024 x 768", "1600 x 900", "1920 x 1080"};
 const int kResolutions[][2] = {{1280, 720}, {800, 600}, {1024, 768}, {1600, 900}, {1920, 1080}};
 constexpr int kResolutionCount = 5;
-constexpr const char* kBuildVersion = "1.0.3";
+constexpr const char* kBuildVersion = "1.0.4";
 } // namespace
 
 bool Game::init(Platform* platform, const GameOptions& options) {
@@ -205,6 +205,22 @@ bool Game::saveGame(const std::string& path) {
     }
     std::fprintf(f, "flash=%d\nflashbatt=%.3f\nflashbright=%.3f\n", flashlightOn_ ? 1 : 0,
                  flashlightBattery_, flashlightBrightness_);
+
+    // Endless world: the seed is already in the file, so the world comes back
+    // from it; this is the progress made inside it.
+    if (level_.isEndless()) {
+        std::fprintf(f, "endless=1\n");
+        std::fprintf(f, "exitplaced=%d\nexitcell=%d,%d\n", level_.exitPlaced() ? 1 : 0,
+                     (int)level_.exitCell().x, (int)level_.exitCell().y);
+        level_.saveActiveCellState();
+        const CellState& st = level_.maintenanceState();
+        std::fprintf(f, "cellpanel=%d,%d,%d,%d,%d\n", st.panelMask, st.coverOpen ? 1 : 0,
+                     st.hasFuse ? 1 : 0, st.powered ? 1 : 0, st.tripped ? 1 : 0);
+        std::fprintf(f, "cellcab=%d,%d\n", st.cabinetLocked ? 1 : 0, st.cabinetGranted ? 1 : 0);
+        std::fprintf(f, "cellnote=%d\ncellitems=%zu\n", st.noteRead ? 1 : 0, st.itemTaken.size());
+        for (size_t i = 0; i < st.itemTaken.size(); i++)
+            std::fprintf(f, "cellitem%zu=%d\n", i, st.itemTaken[i] ? 1 : 0);
+    }
     const auto& insList = level_.inspectables();
     for (size_t i = 0; i < insList.size(); i++) {
         std::fprintf(f, "insL%zu=%d\n", i, insList[i].locked ? 1 : 0);
@@ -225,6 +241,9 @@ bool Game::loadGame(const std::string& path) {
     std::vector<char> itemsTaken, insLocked, insGranted;
     int inv[4] = {0, 0, 0, 0};
     int panelCover = 0, panelFuse = 0, panelPower = 0, panelMask = 0, panelTripped = 0;
+    int endlessSave = 0, exitPlacedSave = 0, exitCX = 0, exitCZ = 0;
+    int cellPanel[5] = {0, 0, 0, 0, 0}, cellCab[2] = {1, 0}, cellNote = 0;
+    std::vector<char> cellItems;
     int flash = 0;
     float flashBatt = 0.65f, flashBright = 0.85f;
     char line[256];
@@ -253,6 +272,16 @@ bool Game::loadGame(const std::string& path) {
         else if (!std::strcmp(key, "flash")) flash = atoi(value);
         else if (!std::strcmp(key, "flashbatt")) flashBatt = (float)atof(value);
         else if (!std::strcmp(key, "flashbright")) flashBright = (float)atof(value);
+        else if (!std::strcmp(key, "endless")) endlessSave = atoi(value);
+        else if (!std::strcmp(key, "exitplaced")) exitPlacedSave = atoi(value);
+        else if (!std::strcmp(key, "exitcell")) std::sscanf(value, "%d,%d", &exitCX, &exitCZ);
+        else if (!std::strcmp(key, "cellpanel"))
+            std::sscanf(value, "%d,%d,%d,%d,%d", &cellPanel[0], &cellPanel[1], &cellPanel[2],
+                        &cellPanel[3], &cellPanel[4]);
+        else if (!std::strcmp(key, "cellcab")) std::sscanf(value, "%d,%d", &cellCab[0], &cellCab[1]);
+        else if (!std::strcmp(key, "cellnote")) cellNote = atoi(value);
+        else if (!std::strcmp(key, "cellitems")) { /* count only */ }
+        else if (!std::strncmp(key, "cellitem", 8)) cellItems.push_back((char)atoi(value));
         else if (!std::strncmp(key, "door", 4)) doors.push_back((char)atoi(value));
         else if (!std::strncmp(key, "note", 4)) notes.push_back((char)atoi(value));
         else if (!std::strncmp(key, "item", 4)) itemsTaken.push_back((char)atoi(value));
@@ -262,9 +291,18 @@ bool Game::loadGame(const std::string& path) {
     }
     std::fclose(f);
 
-    if (fixed) level_.build(materials_, seed);
-    else if (options_.endless) level_.buildEndless(materials_, seed);
-    else level_.buildProcedural(materials_, seed);
+    // An endless save has to come back as the endless world; `fixed` only tells
+    // the two bounded layouts apart.
+    if (endlessSave) {
+        options_.endless = true;
+        level_.buildEndless(materials_, seed);
+    } else if (fixed) {
+        options_.endless = false;
+        level_.build(materials_, seed);
+    } else {
+        options_.endless = false;
+        level_.buildProcedural(materials_, seed);
+    }
     options_.seed = seed;
     for (size_t i = 0; i < level_.doors().size() && i < doors.size(); i++) {
         Door& d = level_.doors()[i];
@@ -300,6 +338,25 @@ bool Game::loadGame(const std::string& path) {
     flashlightOn_ = flash != 0;
     flashlightBattery_ = flashBatt;
     flashlightBrightness_ = flashBright;
+
+    if (level_.isEndless() && endlessSave) {
+        CellState& st = level_.maintenanceState();
+        st.panelMask = cellPanel[0];
+        st.coverOpen = cellPanel[1] != 0;
+        st.hasFuse = cellPanel[2] != 0;
+        st.powered = cellPanel[3] != 0;
+        st.tripped = cellPanel[4] != 0;
+        st.cabinetLocked = cellCab[0] != 0;
+        st.cabinetGranted = cellCab[1] != 0;
+        st.noteRead = cellNote != 0;
+        st.itemTaken.assign(cellItems.size(), 0);
+        for (size_t i = 0; i < cellItems.size(); i++) st.itemTaken[i] = cellItems[i];
+        if (exitPlacedSave) level_.placeExitCell(exitCX, exitCZ);
+        level_.refreshFeatureState();
+        level_.updateStreaming(glm::vec3(pos.x, 0.0f, pos.z), true);
+        LOG_INFO("save: endless progress restored (panel powered=%d, exit placed=%d)", st.powered ? 1 : 0,
+                 exitPlacedSave);
+    }
     pickupFlash_ = 0.0f;
     player_.spawn(glm::vec3(pos.x, 0.0f, pos.z), yaw);
     player_.setLook(pitch, yaw);
@@ -1708,6 +1765,10 @@ void Game::runWalkTest(int seconds) {
     long rssMax = rssStart;
     int cellsMin = 1 << 30, cellsMax = 0;
     std::vector<float> ms;
+    std::vector<float> updMsList, renderMsList;
+    long long prevBuilt = 0;
+    float worstMs = 0.0f;
+    int worstDraws = 0, worstTris = 0, worstLights = 0, worstCells = 0, worstFixtures = 0;
     glm::vec3 startPos = player_.position();
     float travelled = 0.0f;
     glm::vec3 lastPos = startPos;
@@ -1738,11 +1799,25 @@ void Game::runWalkTest(int seconds) {
         // Render every eighth frame: the streaming and the memory are what a
         // long walk is testing, and this keeps a ten-minute walk inside a
         // sensible run time. The frame samples are the same work per frame.
-        if ((i % 8) == 0) {
+        if ((i % 8) == 0 || options_.walkRenderAll) {
+            auto tUpd = std::chrono::steady_clock::now();
+            float updMs = (float)std::chrono::duration<double, std::milli>(tUpd - t0).count();
             renderFrame(false);
             glFinish();
-            ms.push_back((float)std::chrono::duration<double, std::milli>(
-                std::chrono::steady_clock::now() - t0).count());
+            float frameMs = (float)std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - t0).count();
+            updMsList.push_back(updMs);
+            prevBuilt = level_.cellsBuiltTotal();
+            renderMsList.push_back(frameMs - updMs);
+            ms.push_back(frameMs);
+            if (frameMs > worstMs) {
+                worstMs = frameMs;
+                worstDraws = renderer_.stats().drawCalls;
+                worstTris = renderer_.stats().triangles;
+                worstLights = renderer_.stats().lightsSubmitted;
+                worstCells = level_.loadedCells();
+                worstFixtures = (int)level_.fixtures().size();
+            }
         }
 
         int cells = level_.loadedCells();
@@ -1761,6 +1836,20 @@ void Game::runWalkTest(int seconds) {
     float avg = 0.0f;
     for (float v : ms) avg += v;
     avg /= (float)ms.size();
+    {
+        std::vector<float> u = updMsList, r = renderMsList;
+        std::sort(u.begin(), u.end());
+        std::sort(r.begin(), r.end());
+        float ua = 0, ra = 0;
+        for (float v : u) ua += v;
+        for (float v : r) ra += v;
+        ua /= (float)u.size();
+        ra /= (float)r.size();
+        LOG_INFO("walk split: update avg %.2f p95 %.2f, render avg %.2f p95 %.2f", ua,
+                 u[(size_t)(u.size() * 0.95f)], ra, r[(size_t)(r.size() * 0.95f)]);
+    }
+    LOG_INFO("walk worst frame %.2f ms: %d draws, %d tris, %d lights, %d cells, %d fixtures", worstMs,
+             worstDraws, worstTris, worstLights, worstCells, worstFixtures);
     LOG_INFO("WALK TEST %d s: %.0f m travelled, cells %d..%d loaded, fixtures %zu", seconds, travelled,
              cellsMin, cellsMax, level_.fixtures().size());
     LOG_INFO("WALK TEST frame time: avg %.2f ms, p50 %.2f, p95 %.2f, max %.2f", avg,
@@ -2835,6 +2924,56 @@ int Game::runSelfTest() {
                       poweredBefore ? 1 : 0, unloaded ? 1 : 0, poweredAfter ? 1 : 0,
                       itemsStable ? 1 : 0, noteStillRead ? 1 : 0, exitThere ? 1 : 0);
         check("endless_features", ok, detail);
+        options_.endless = false;
+        level_.buildProcedural(materials_, options_.seed);
+        startNewGame();
+    }
+
+    // Progress made in the endless world has to come back from the save: the
+    // circuit, the note, the pickups and where the exit was placed.
+    {
+        options_.endless = true;
+        level_.buildEndless(materials_, options_.seed);
+        startNewGame();
+        for (Item& it : level_.items()) { it.taken = true; addItem((int)it.kind); }
+        addItem((int)ItemKind::Fuse);
+        int itemsBefore = (int)level_.items().size();
+        level_.panel().coverOpen = true;
+        level_.panel().hasFuse = true;
+        level_.panel().mask = level_.panel().requiredMask;
+        level_.throwMain();
+        bool poweredBefore = level_.panel().powered;
+        for (Inspectable& ins : level_.inspectables())
+            if (ins.prompt == "READ NOTE") ins.read = true;
+        level_.placeExitCell(1, 0);
+        bool wrote = saveGame("save/selftest_endless.sav");
+
+        // Wipe the world completely, as a fresh launch would.
+        level_.buildEndless(materials_, options_.seed);
+        startNewGame();
+        bool wiped = !(level_.hasPanel() && level_.panel().powered) && !level_.exitPlaced();
+
+        bool read = loadGame("save/selftest_endless.sav");
+        bool poweredAfter = level_.hasPanel() && level_.panel().powered;
+        bool noteAfter = false;
+        for (const Inspectable& ins : level_.inspectables())
+            if (ins.prompt == "READ NOTE" && ins.read) noteAfter = true;
+        int takenAfter = 0;
+        for (const Item& it : level_.items()) if (it.taken) takenAfter++;
+        bool exitAfter = level_.exitPlaced() && (int)level_.exitCell().x == 1 && (int)level_.exitCell().y == 0;
+        // The exit has to be a real door in the world, not just a flag.
+        level_.updateStreaming(glm::vec3(world::kCellSize * 1.5f, 0.0f, world::kCellSize * 0.5f), true);
+        bool doorThere = false;
+        for (const Inspectable& ins : level_.inspectables())
+            if (ins.prompt == "EXAMINE EXIT") doorThere = true;
+        bool ok = wrote && read && wiped && poweredBefore && poweredAfter && noteAfter &&
+                  takenAfter == itemsBefore && exitAfter && doorThere;
+        std::snprintf(detail, sizeof(detail),
+                      "saved=%d loaded=%d wiped=%d power %d->%d note=%d items %d->%d exit=%d door=%d",
+                      wrote ? 1 : 0, read ? 1 : 0, wiped ? 1 : 0, poweredBefore ? 1 : 0,
+                      poweredAfter ? 1 : 0, noteAfter ? 1 : 0, itemsBefore, takenAfter,
+                      exitAfter ? 1 : 0, doorThere ? 1 : 0);
+        check("endless_save_state", ok, detail);
         options_.endless = false;
         level_.buildProcedural(materials_, options_.seed);
         startNewGame();

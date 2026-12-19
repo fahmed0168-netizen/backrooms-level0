@@ -23,6 +23,7 @@ struct Args {
     int height = 0;
     int preset = -1;
     int walkSeconds = 0;
+    bool walkRenderAll = false;
     bool endless = true;
     bool still = false;
     int seed = 20261218;
@@ -54,6 +55,7 @@ Args parseArgs(int argc, char** argv) {
         else if (arg == "--endless") a.endless = true;
         else if (arg == "--bounded") a.endless = false;
         else if (arg == "--walk") a.walkSeconds = std::atoi(next("600"));
+        else if (arg == "--walk-all") a.walkRenderAll = true;
         else if (arg == "--still") a.still = true;
         else if (arg == "--plan") a.planPath = next("plan.png");
         else if (arg == "--audit") a.auditSeeds = std::atoi(next("100"));
@@ -134,6 +136,7 @@ int runGame(int argc, char** argv) {
     options.benchFrames = args.benchFrames;
     options.preset = args.preset;
     options.walkSeconds = args.walkSeconds;
+    options.walkRenderAll = args.walkRenderAll;
     options.still = args.still;
     options.shotDir = args.shotDir;
     options.seed = args.seed;

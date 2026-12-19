@@ -1,5 +1,9 @@
 # THE BACKROOMS: LEVEL 0
 
+**Version 1.0.4.** Endless streamed world with a maintenance cell, an earned exit,
+and progress inside the endless world saved and restored: the circuit, the note you
+read, the pickups and where the exit was placed all come back on load.
+
 A first-person psychological horror game in pure C++17 with its own small engine.
 This repository is the build in progress: **Phase 1 (engine foundation) and Phase 2
 (player, physics, collision, interaction)** are done and playable. The rest of the

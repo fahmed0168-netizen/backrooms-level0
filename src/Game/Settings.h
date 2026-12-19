@@ -62,8 +62,8 @@ struct Settings {
     // level ahead of the player.
     // His GT 210 benchmark: p95 53 ms at 0.72 scale. LOW now renders at 0.58,
     // which is about 65% of those pixels, and drops to five lights per pixel.
-    float presetRenderScale() const { return preset == 0 ? 0.58f : (preset == 1 ? 0.82f : 1.0f); }
-    int maxLights() const { return preset == 0 ? 5 : 8; }
+    float presetRenderScale() const { return preset == 0 ? 0.52f : (preset == 1 ? 0.80f : 1.0f); }
+    int maxLights() const { return preset == 0 ? 4 : 8; }
     bool normalMaps() const { return preset > 0; }
     float streamRadius() const { return preset == 0 ? 52.0f : (preset == 1 ? 66.0f : 80.0f); }
     // Canonical Level 0 is evenly, unpleasantly bright: high ambient, long

@@ -1,6 +1,7 @@
 #include "Level.h"
 #include "../Core/Log.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <glm/gtc/matrix_transform.hpp>
@@ -507,13 +508,21 @@ void Level::draw(Renderer& renderer, const MaterialLibrary& materials) {
     const glm::mat4 identity(1.0f);
 
     if (endless_) {
+        // The fog is opaque well before this, so a cell past the draw range is
+        // skipped whole: it costs draws and it cannot be seen.
+        const float cellDrawRange = 40.0f;
         for (const auto& kv : cells_) {
             const CellChunk& cell = kv.second;
+            const float ox = (float)cell.cx * world::kCellSize;
+            const float oz = (float)cell.cz * world::kCellSize;
+            const float dx = std::max(0.0f, std::max(ox - viewPos_.x, viewPos_.x - (ox + world::kCellSize)));
+            const float dz = std::max(0.0f, std::max(oz - viewPos_.z, viewPos_.z - (oz + world::kCellSize)));
+            if (std::sqrt(dx * dx + dz * dz) > cellDrawRange) continue;
             renderer.submit(cell.meshFloor, materials.carpet.material, identity);
             renderer.submit(cell.meshCeiling, materials.ceiling.material, identity);
-            renderer.submit(cell.meshWallA, materials.wallpaperA.material, identity);
-            renderer.submit(cell.meshWallB, materials.wallpaperB.material, identity);
-            renderer.submit(cell.meshWallC, materials.wallpaperC.material, identity);
+            const Material* wallMats[4] = {&materials.wallpaperA.material, &materials.wallpaperB.material,
+                                           &materials.wallpaperC.material, &materials.wallpaperA.material};
+            for (int q = 0; q < 4; q++) renderer.submit(cell.meshWall[q], *wallMats[q], identity);
             renderer.submit(cell.meshTrim, materials.trim.material, identity);
         }
     } else if (procedural_) {
@@ -802,6 +811,7 @@ void Level::streamTiles(const glm::vec3& playerPos, bool buildAll) {
 // ===========================================================================
 
 void Level::buildCell(CellChunk& cell, int seed) {
+    cellsBuilt_++;
     world::generateCell(seed, cell.cx, cell.cz, cell.layout);
     const float ox = (float)cell.cx * world::kCellSize;
     const float oz = (float)cell.cz * world::kCellSize;
@@ -822,9 +832,13 @@ void Level::buildCell(CellChunk& cell, int seed) {
         if (northOrEast) continue;
         std::vector<Span> solid, lintels;
         splitWall(w, solid, lintels);
-        int variant = 0;
         for (const Span& sp : solid) {
-            GeometryBuilder& g = (variant++ % 3 == 0) ? cell.wallA : (variant % 3 == 1 ? cell.wallB : cell.wallC);
+            // Split by quadrant so the renderer can cull what is behind you.
+            float mid = (sp.a + sp.b) * 0.5f;
+            int qx = mid > world::kCellSize * 0.5f ? 1 : 0;
+            int qz = w.alongX ? (w.fixed > world::kCellSize * 0.5f ? 1 : 0)
+                              : (mid > world::kCellSize * 0.5f ? 1 : 0);
+            GeometryBuilder& g = cell.wall[qz * 2 + qx];
             if (w.alongX)
                 g.addWallX(sp.a + ox, sp.b + ox, w.fixed + oz, 0.0f, w.height, kWallThickness, 2.4f, true);
             else
@@ -836,12 +850,16 @@ void Level::buildCell(CellChunk& cell, int seed) {
                              0.5f, false, 0x3F);
         }
         for (const Span& sp : lintels) {
+            float mid = (sp.a + sp.b) * 0.5f;
+            int qx = mid > world::kCellSize * 0.5f ? 1 : 0;
+            int qz = w.alongX ? (w.fixed > world::kCellSize * 0.5f ? 1 : 0)
+                              : (mid > world::kCellSize * 0.5f ? 1 : 0);
             if (w.alongX)
-                cell.wallA.addWallX(sp.a + ox, sp.b + ox, w.fixed + oz, 2.2f, w.height, kWallThickness, 2.4f,
-                                    true);
+                cell.wall[qz * 2 + qx].addWallX(sp.a + ox, sp.b + ox, w.fixed + oz, 2.2f, w.height,
+                                                kWallThickness, 2.4f, true);
             else
-                cell.wallA.addWallZ(sp.a + oz, sp.b + oz, w.fixed + ox, 2.2f, w.height, kWallThickness, 2.4f,
-                                    true);
+                cell.wall[qz * 2 + qx].addWallZ(sp.a + oz, sp.b + oz, w.fixed + ox, 2.2f, w.height,
+                                                kWallThickness, 2.4f, true);
         }
     }
 
@@ -857,18 +875,14 @@ void Level::buildCell(CellChunk& cell, int seed) {
         cell.fixtures.push_back(f);
     }
 
-    cell.meshWallA = cell.wallA.build();
-    cell.meshWallB = cell.wallB.build();
-    cell.meshWallC = cell.wallC.build();
+    for (int q = 0; q < 4; q++) cell.meshWall[q] = cell.wall[q].build();
     cell.meshFloor = cell.floor.build();
     cell.meshCeiling = cell.ceiling.build();
     cell.meshTrim = cell.trim.build();
 }
 
 void Level::destroyCell(CellChunk& cell) {
-    cell.meshWallA.destroy();
-    cell.meshWallB.destroy();
-    cell.meshWallC.destroy();
+    for (int q = 0; q < 4; q++) cell.meshWall[q].destroy();
     cell.meshFloor.destroy();
     cell.meshCeiling.destroy();
     cell.meshTrim.destroy();
@@ -1107,6 +1121,11 @@ bool Level::buildEndless(const MaterialLibrary& materials, int seed) {
 
 void Level::updateStreaming(const glm::vec3& playerPos, bool buildAll) {
     if (!endless_) return;
+    auto streamT0 = std::chrono::steady_clock::now();
+    auto msSince = [](std::chrono::steady_clock::time_point t0) {
+        return (float)std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    };
+    float buildMs = 0.0f;
     const int pcx = (int)std::floor(playerPos.x / world::kCellSize);
     const int pcz = (int)std::floor(playerPos.z / world::kCellSize);
     bool changed = false;
@@ -1121,7 +1140,9 @@ void Level::updateStreaming(const glm::vec3& playerPos, bool buildAll) {
             CellChunk cell;
             cell.cx = cx;
             cell.cz = cz;
+            auto bT0 = std::chrono::steady_clock::now();
             buildCell(cell, seed_);
+            buildMs += msSince(bT0);
             cells_.emplace(key, std::move(cell));
             changed = true;
             built++;
@@ -1140,7 +1161,12 @@ void Level::updateStreaming(const glm::vec3& playerPos, bool buildAll) {
     }
     if (changed) {
         saveActiveCellState();
+        auto rT0 = std::chrono::steady_clock::now();
         rebuildEndlessCollision();
+        float total = msSince(streamT0);
+        if (total > 2.0f)
+            LOG_INFO("stream: %d cell(s) built %.2f ms, collision+features %.2f ms, total %.2f ms",
+                     built, buildMs, msSince(rT0), total);
     }
 }
 

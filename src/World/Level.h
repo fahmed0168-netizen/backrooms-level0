@@ -86,6 +86,16 @@ struct BreakerPanel {
     std::string label = "MAIN PANEL";
 };
 
+    // Per-cell feature state, kept for the life of the run so a cell looks the
+    // same when you walk back: which items you took, which notes you read,
+    // whether the panel is up.
+    struct CellState {
+        int panelMask = 0;
+        bool coverOpen = false, hasFuse = false, powered = false, tripped = false;
+        bool cabinetLocked = true, cabinetGranted = false, noteRead = false;
+        std::vector<char> itemTaken;
+    };
+
 class Level {
 public:
     bool build(const MaterialLibrary& materials, int seed);            // fixed test layout
@@ -95,6 +105,14 @@ public:
     int loadedCells() const { return (int)cells_.size(); }
     void updateStreaming(const glm::vec3& playerPos, bool buildAll = false);
     bool exitPlaced() const { return exitPlaced_; }
+    void saveActiveCellState();
+    CellState& maintenanceState() {
+        return cellStates_[cellKey((int)maintCell_.x, (int)maintCell_.y)];
+    }
+    // Rebuilds the interactive features of the loaded cells from their saved
+    // state. Does not write anything back, so it can follow a restore.
+    void refreshFeatureState() { rebuildEndlessCollision(); }
+    long long cellsBuiltTotal() const { return cellsBuilt_; }
     bool cellsLoadedAt(int cx, int cz) const { return cells_.find(cellKey(cx, cz)) != cells_.end(); }
     void placeExitCell(int cx, int cz);
     glm::vec2 maintenanceCell() const { return maintCell_; }
@@ -189,26 +207,17 @@ private:
     struct CellChunk {
         int cx = 0, cz = 0;
         Layout layout;
-        GeometryBuilder wallA, wallB, wallC, floor, ceiling, trim;
-        Mesh meshWallA, meshWallB, meshWallC, meshFloor, meshCeiling, meshTrim;
+        GeometryBuilder wall[4], floor, ceiling, trim;
+        Mesh meshWall[4], meshFloor, meshCeiling, meshTrim;
         std::vector<Fixture> fixtures;
     };
-    // Per-cell feature state, kept for the life of the run so a cell looks the
-    // same when you walk back: which items you took, which notes you read,
-    // whether the panel is up.
-    struct CellState {
-        int panelMask = 0;
-        bool coverOpen = false, hasFuse = false, powered = false, tripped = false;
-        bool cabinetLocked = true, cabinetGranted = false, noteRead = false;
-        std::vector<char> itemTaken;
-    };
     void buildCell(CellChunk& cell, int seed);
-    void saveActiveCellState();
     void rebuildCellFeatures();
     void destroyCell(CellChunk& cell);
     void rebuildEndlessCollision();
     std::map<long long, CellChunk> cells_;
     std::map<long long, CellState> cellStates_;
+    long long cellsBuilt_ = 0;
     glm::vec2 maintCell_{0.0f, 0.0f};
     glm::vec2 exitCell_{0.0f, 0.0f};
     bool exitPlaced_ = false;

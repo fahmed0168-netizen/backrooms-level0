@@ -20,6 +20,7 @@ struct GameOptions {
     bool endless = true;       // the endless streamed world (the game proper)
     int  walkSeconds = 0;      // --walk N: stream while walking, then report
     bool still = false;        // --still: benchmark standing still
+    bool walkRenderAll = false; // --walk-all: render every frame while walking
     int  preset = -1;          // --preset 0/1/2, -1 keeps the saved setting
 };
 
